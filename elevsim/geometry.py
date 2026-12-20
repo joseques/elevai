@@ -1,49 +1,70 @@
 """Building slice and equipment layout, shared by the Chrono model (visual shapes) and the exporter.
 
-All positions are global metres: y up, floor 0 sill at y=0, x across the hoistway (door opens to +x),
+Global metres: y up (floor 0 sill at y=0), x across the hoistway (the door opens to +x),
 z from the back wall (-) to the landing (+). Bodies start with identity rotation, so a shape's
 local position is its global position minus the body's starting position.
+
+Layout of a typical Buenos Aires mid-rise geared traction elevator (machine room on top):
+car 1.8 x 1.35 m inside with a single side-opening 800 mm SIDOOR panel, counterweight behind the
+car, worm-geared machine above the hoistway with the sheave axis along x, deflector sheave that
+moves the counterweight ropes to the back, overspeed governor in the machine room with its
+tension pulley in the pit, spring buffers in the pit.
 """
 import math
 import pychrono as chrono
 
 FH, FLOORS = 3.2, 6
-TOP = FLOORS * FH + 1.5            # headroom: matches HOIST["headroom_y"]
+TOP = FLOORS * FH + 1.5            # headroom reference: matches HOIST["headroom_y"]
 PIT = -1.6
-MR = TOP + 0.4                      # machine-room floor
-MY = MR + 0.15
+MR = TOP + 0.4                      # machine-room floor (top of slab)
 MRH = 2.6
-HX0, HX1, HZ0, HZ1 = -1.45, 3.15, -1.4, 1.05
+# hoistway, inside faces of the walls
+HX0, HX1, HZ0, HZ1 = -1.0, 1.8, -1.2, 0.97
+WALL = 0.2
+# lobby / building slice around the hoistway
+BX0, BX1, BZ1 = -3.2, 4.0, 4.2
 
+# car
+CAR_X, CAR_Z = 0.4, 0.12            # car centre line (ropes, rails)
+CAR_W, CAR_D, CAB_H = 1.8, 1.35, 2.2
+CAR_FRONT = 0.80
+CAR_RAIL_X = (-0.78, 1.58)
+CAR_HITCH = (CAR_X, 3.05, CAR_Z)   # car-local rope hitch on the crosshead
+# counterweight (behind the car)
+CW_X, CW_Z, CW_H = CAR_X, -0.98, 2.0
+CW_RAIL_X = (CW_X - 0.52, CW_X + 0.52)
+CW_HITCH = (0.0, CW_H / 2 + 0.25, 0.0)
+CW_TOP_AT_FLOOR0 = 17.4             # cw top when the car is at floor 0
+# machine (above the hoistway)
 SHEAVE_R = 0.3
-SHEAVE = (1.25, MY + 0.85, -0.4)                 # traction sheave centre, axis z
-ROTOR = (2.05, MY + 0.55, -0.95)                 # motor rotor centre, axis x
-DRUM_X = 1.65                                    # brake drum on the rotor shaft
+SHEAVE = (CAR_X, MR + 1.0, CAR_Z - SHEAVE_R)            # axis x; car rope leaves its front side
+GEARBOX = (CAR_X + 0.5, SHEAVE[1] - 0.05, SHEAVE[2])
+DRUM_Z = SHEAVE[2] + 0.62
 DRUM_R = 0.16
-GEARBOX = (1.25, MY + 0.75, -0.95)
-DEFL_R = 0.15
-DEFL = (2.35, MR - 0.35, -0.65)                  # deflector sheave, axis z
+MOTOR_Z = DRUM_Z + 0.5
+ROTOR = (GEARBOX[0], SHEAVE[1] - 0.38, (DRUM_Z + MOTOR_Z) / 2)   # worm / motor shaft, axis z
+DEFL_R = 0.17
+DEFL = (CAR_X, MR - 0.45, CW_Z + DEFL_R)                # axis x; cw rope leaves its back side
 GOV_R = 0.15
-GOV = (-1.0, MR + 0.5, 0.3)                      # overspeed governor sheave
-GOV_PIT = (-1.0, PIT + 0.5, 0.3)                 # governor tension pulley
-CAR_HITCH = (SHEAVE[0] - SHEAVE_R, 2.67, -0.4)   # car-local rope hitch (vertical under the sheave)
-CW_X, CW_Z = 2.5, -0.9
-CW_H = 1.6
-CW_HITCH = (0.0, CW_H / 2, 0.25)                 # cw-local hitch, towards the deflector
-GOV_ARM = (GOV[0] - GOV_R, 1.2, 0.3)             # car-local point where the governor rope is clamped
+GOV = (-0.62, MR + 0.55, 0.62)                          # governor sheave, axis z; rope on its left side
+GOV_PIT = (GOV[0], PIT + 0.5, GOV[2])
+GOV_ARM = (GOV[0] - GOV_R, 0.2, GOV[2])                 # car-local clamp of the governor rope (safety lever)
+# door
 DOOR_Z = 0.86
-LANDING_Z = 0.95
-PULLEY = (1.45, 2.52, DOOR_Z)                    # car-local door belt pulley (M3 output)
-ROLLERS = [(-0.28, 2.42, DOOR_Z), (0.28, 2.42, DOOR_Z)]   # door-local hanger rollers
+LANDING_Z = 0.93
+PULLEY = (1.18, 2.52, DOOR_Z)                            # car-local belt pulley (M3 output)
+ROLLERS = [(-0.28, 2.42, DOOR_Z), (0.28, 2.42, DOOR_Z)]  # door-local hanger rollers
 ROLLER_R = 0.025
 
-# colours (r, g, b in 0..1)
+
 def _c(h): return ((h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255)
-COL = dict(concrete=_c(0x9a968f), slab=_c(0x77736d), block=_c(0xd9d0c1), earth=_c(0x6b4e37), corridor=_c(0xcfc6b4),
-           frame=_c(0x8a9097), vent=_c(0x3a3f46), light=_c(0xfff2b0), steel=_c(0xb9bec4), rail=_c(0x55595f),
-           dark=_c(0x2b2e33), car=_c(0xd8d3c9), door=_c(0xc9ccd0), landing=_c(0x9aa3ad), kit=_c(0xf5c400),
-           belt=_c(0x1d1f22), cw=_c(0x4a4f57), motor=_c(0x2f5d8a), stripe=_c(0xf4f2ee), at40=_c(0x3c8dbc))
-STRUCT = {"concrete", "slab", "block", "earth", "corridor", "frame", "vent", "light"}
+COL = dict(concrete=_c(0xa9a59d), slab=_c(0x8d8880), block=_c(0xe3ddd2), earth=_c(0x7a5a3e), corridor=_c(0xbfb6a6),
+           tile=_c(0xd8d2c6), frame=_c(0x8a9097), vent=_c(0x3a3f46), light=_c(0xfff2b0), wood=_c(0x8a6a4a),
+           steel=_c(0xb9bec4), rail=_c(0x5f646b), dark=_c(0x2b2e33), paint=_c(0x47637a), green=_c(0x4f6b4a),
+           car=_c(0xc8ccd1), cabin=_c(0xd9d2c3), door=_c(0xc9ccd0), landing=_c(0x9aa3ad), kit=_c(0xf5c400),
+           belt=_c(0x1d1f22), cw=_c(0x50555c), motor=_c(0x2f5d8a), bronze=_c(0xb08d57), stripe=_c(0xf4f2ee),
+           at40=_c(0x3c8dbc), rubber=_c(0x1a1a1a), red=_c(0xb3332f))
+STRUCT = {"concrete", "slab", "block", "earth", "corridor", "tile", "frame", "vent", "light", "wood"}
 
 
 class Visuals:
@@ -60,12 +81,15 @@ class Visuals:
         rec["p"] = [round(local.x, 4), round(local.y, 4), round(local.z, 4)]
         self.shapes.setdefault(name, []).append(rec)
 
-    def box(self, body, name, size, pos, color, tag=None):
+    def box(self, body, name, size, pos, color, tag=None, rot=None):
         sh = chrono.ChVisualShapeBox(*size)
-        self._add(body, name, sh, dict(t="box", s=[round(v, 4) for v in size], c=color, tag=tag), pos, chrono.QUNIT)
+        rec = dict(t="box", s=[round(v, 4) for v in size], c=color, tag=tag)
+        if rot is not None:
+            rec["q"] = [round(v, 6) for v in (rot.e0, rot.e1, rot.e2, rot.e3)]
+        self._add(body, name, sh, rec, pos, rot if rot is not None else chrono.QUNIT)
 
     def cyl(self, body, name, r, h, pos, axis, color, tag=None):
-        """Cylinder of radius r and length h along axis 'x', 'y' or 'z' (Chrono cylinders run along local Z)."""
+        """Cylinder of radius r and length h along axis 'x', 'y' or 'z' (Chrono cylinders run along local z)."""
         rot = {"z": chrono.QUNIT, "x": chrono.QuatFromAngleY(math.pi / 2), "y": chrono.QuatFromAngleX(-math.pi / 2)}[axis]
         sh = chrono.ChVisualShapeCylinder(r, h)
         self._add(body, name, sh, dict(t="cyl", r=round(r, 4), h=round(h, 4), a=axis, c=color, tag=tag), pos, rot)
@@ -74,145 +98,281 @@ class Visuals:
         """Flat bars across a rotating disc, so its turning is visible."""
         for k in range(n):
             a = k * math.pi / n
-            # a bar rotated by a: stored as a box with its own angle so the exporter keeps it exact
-            sh = chrono.ChVisualShapeBox(2 * r * 0.85, 0.035, length * 1.04) if axis == "z" else chrono.ChVisualShapeBox(length * 1.04, 2 * r * 0.85, 0.035)
-            rot = chrono.QuatFromAngleZ(a) if axis == "z" else chrono.QuatFromAngleX(a)
-            sh.SetColor(chrono.ChColor(*COL[color]))
-            p0 = body.GetPos()
-            local = chrono.ChVector3d(centre[0] - p0.x, centre[1] - p0.y, centre[2] - p0.z)
-            body.AddVisualShape(sh, chrono.ChFramed(local, rot))
-            dims = [2 * r * 0.85, 0.035, length * 1.04] if axis == "z" else [length * 1.04, 2 * r * 0.85, 0.035]
-            self.shapes.setdefault(name, []).append(dict(t="box", s=[round(v, 4) for v in dims], c=color, tag=None,
-                                                         p=[round(local.x, 4), round(local.y, 4), round(local.z, 4)],
-                                                         q=[round(v, 5) for v in (rot.e0, rot.e1, rot.e2, rot.e3)]))
+            if axis == "z":
+                rot, size = chrono.QuatFromAngleZ(a), (2 * r * 0.85, 0.035, length * 1.04)
+            else:
+                rot, size = chrono.QuatFromAngleX(a), (length * 1.04, 2 * r * 0.85, 0.035)
+            self.box(body, name, size, centre, color, None, rot)
 
 
+# ----------------------------------------------------------------------------------------------
 def build_static(vis, ground):
-    """The building slice and every fixed piece of equipment, all on the ground body."""
+    """Building slice and every fixed piece of equipment, all on the ground body."""
     b, n = ground, "ground"
     S = lambda size, pos, c, tag=None: vis.box(b, n, size, pos, c, tag)
-    cx, cz = (HX0 + HX1) / 2, (HZ0 + HZ1) / 2
-    # hoistway shell
-    S((HX1 - HX0 + 0.4, MR - PIT + 0.2, 0.2), (cx, (MR + PIT) / 2, HZ0 - 0.1), "concrete")
-    S((0.2, MR - PIT + 0.2, HZ1 - HZ0), (HX0 - 0.1, (MR + PIT) / 2, cz), "concrete")
-    S((0.2, MR - PIT + 0.2, HZ1 - HZ0), (HX1 + 0.1, (MR + PIT) / 2, cz), "concrete")
-    # pit
-    S((HX1 - HX0, 0.2, HZ1 - HZ0), (cx, PIT - 0.1, cz), "concrete")
-    S((14, 2.0, 9), (1.0, PIT - 1.2, 1.0), "earth")
-    vis.cyl(b, n, 0.09, 0.6, (CAR_HITCH[0] - 0.55, PIT + 0.3, -0.1), "y", "steel", "buffer_car")
-    vis.cyl(b, n, 0.09, 0.6, (CAR_HITCH[0] + 0.05, PIT + 0.3, -0.1), "y", "steel")
-    vis.cyl(b, n, 0.07, 0.45, (CW_X, PIT + 0.22, CW_Z), "y", "steel")
-    for k in range(5):
-        S((0.4, 0.03, 0.03), (HX0 + 0.35, PIT + 0.3 + k * 0.3, 0.6), "rail")
-    S((0.03, 1.6, 0.03), (HX0 + 0.15, PIT + 0.8, 0.6), "rail"); S((0.03, 1.6, 0.03), (HX0 + 0.55, PIT + 0.8, 0.6), "rail")
-    S((0.2, 0.08, 0.06), (HX1 - 0.2, PIT + 1.3, HZ0 + 0.05), "light", "pit_light")
-    S((0.2, 0.1, 0.14), (1.5, PIT + 0.06, CW_Z), "kit", "kit_pit")
-    # floors
+    cx = (HX0 + HX1) / 2
+    wx0, wx1, wz0, wz1 = HX0 - WALL, HX1 + WALL, HZ0 - WALL, HZ1 + WALL     # outer faces of the hoistway walls
+    H = MR - PIT
+    # hoistway walls: back, left, right full height; the front wall is built floor by floor around the doors
+    S((wx1 - wx0, H, WALL), (cx, PIT + H / 2, HZ0 - WALL / 2), "concrete")
+    S((WALL, H, HZ1 - HZ0), (HX0 - WALL / 2, PIT + H / 2, (HZ0 + HZ1) / 2), "concrete")
+    S((WALL, H, HZ1 - HZ0), (HX1 + WALL / 2, PIT + H / 2, (HZ0 + HZ1) / 2), "concrete")
+    # pit: floor, front wall below floor 0, soil around it (never inside the pit)
+    S((wx1 - wx0, 0.3, wz1 - wz0), (cx, PIT - 0.15, (wz0 + wz1) / 2), "concrete")
+    S((wx1 - wx0, -0.24 - PIT, WALL), (cx, (PIT - 0.24) / 2, HZ1 + WALL / 2), "concrete")
+    st, sb = -0.24, PIT - 0.9
+    sh, sy = st - sb, (st + sb) / 2
+    S((wx0 - BX0, sh, BZ1 - (wz0 - 0.6)), ((BX0 + wx0) / 2, sy, (BZ1 + wz0 - 0.6) / 2), "earth")
+    S((BX1 - wx1, sh, BZ1 - (wz0 - 0.6)), ((BX1 + wx1) / 2, sy, (BZ1 + wz0 - 0.6) / 2), "earth")
+    S((wx1 - wx0, sh, BZ1 - wz1), (cx, sy, (BZ1 + wz1) / 2), "earth")
+    S((wx1 - wx0, sh, 0.6), (cx, sy, wz0 - 0.3), "earth")
+    S((wx1 - wx0, PIT - 0.3 - sb, wz1 - wz0), (cx, (PIT - 0.3 + sb) / 2, (wz0 + wz1) / 2), "earth")
+    # pit equipment: spring buffers on pedestals, ladder, stop switch, light, the kit's pit module
+    for bx, bz, r, h in ((CAR_X - 0.45, CAR_Z, 0.09, 0.42), (CAR_X + 0.45, CAR_Z, 0.09, 0.42), (CW_X, CW_Z, 0.08, 0.36)):
+        S((0.3, 0.25, 0.3), (bx, PIT + 0.125, bz), "paint")
+        S((0.22, 0.02, 0.22), (bx, PIT + 0.26, bz), "dark")
+        for k in range(7):
+            vis.cyl(b, n, r, 0.025, (bx, PIT + 0.29 + k * h / 7, bz), "y", "red", "buffer_car" if (k == 3 and bx < CAR_X) else None)
+        vis.cyl(b, n, r * 0.45, h, (bx, PIT + 0.27 + h / 2, bz), "y", "dark")
+        vis.cyl(b, n, r * 1.1, 0.03, (bx, PIT + 0.29 + h, bz), "y", "rubber")
+    for k in range(7):
+        S((0.4, 0.03, 0.03), (HX0 + 0.3, PIT + 0.3 + k * 0.28, HZ1 - 0.15), "rail")
+    S((0.04, 2.2, 0.04), (HX0 + 0.1, PIT + 1.1, HZ1 - 0.15), "rail"); S((0.04, 2.2, 0.04), (HX0 + 0.5, PIT + 1.1, HZ1 - 0.15), "rail")
+    S((0.12, 0.18, 0.08), (HX1 - 0.1, PIT + 1.2, HZ1 - 0.05), "red")
+    S((0.22, 0.08, 0.06), (HX1 - 0.25, PIT + 1.6, HZ0 + 0.04), "light", "pit_light")
+    S((0.2, 0.1, 0.14), (HX1 - 0.35, PIT + 0.06, CW_Z + 0.05), "kit", "kit_pit")
+    vis.cyl(b, n, 0.006, 0.14, (HX1 - 0.3, PIT + 0.18, CW_Z + 0.05), "y", "dark")
+    # floors: slab section, lobby floor finish, front wall with the door opening, lobby walls, columns
     for f in range(FLOORS + 1):
         y = f * FH
-        S((4.0, 0.25, 11), (HX0 - 2.2, y - 0.12, 1.0), "slab"); S((3.0, 0.25, 11), (HX1 + 1.7, y - 0.12, 1.0), "slab")
-        S((HX1 - HX0 + 0.4, 0.25, 5.0), (cx, y - 0.12, HZ1 + 2.6), "corridor")
-        S((HX1 - HX0 + 0.4, 0.25, 2.0), (cx, y - 0.12, HZ0 - 1.2), "slab")
+        top = y - 0.02
+        S((wx0 - BX0, 0.22, BZ1 - wz0 + 0.6), ((BX0 + wx0) / 2, top - 0.11, (BZ1 + wz0 - 0.6) / 2), "slab")
+        S((BX1 - wx1, 0.22, BZ1 - wz0 + 0.6), ((BX1 + wx1) / 2, top - 0.11, (BZ1 + wz0 - 0.6) / 2), "slab")
+        S((wx1 - wx0, 0.22, BZ1 - wz1), (cx, top - 0.11, (BZ1 + wz1) / 2), "slab")
+        S((BX1 - BX0, 0.02, BZ1 - wz1), ((BX0 + BX1) / 2, top + 0.01, (BZ1 + wz1) / 2), "tile")
         if f == FLOORS:
-            continue
-        S((HX0 + 0.4 + 1.65, 2.3, 0.18), ((HX0 - 0.6) / 2 - 0.1, y + 1.15, HZ1), "block")
-        S((HX1 + 0.2 - 0.4, 2.3, 0.18), ((0.4 + HX1 + 0.2) / 2, y + 1.15, HZ1), "block")
-        S((HX1 - HX0 + 0.4, FH - 2.3, 0.18), (cx, y + 2.3 + (FH - 2.3) / 2, HZ1), "block")
-        S((0.06, 2.25, 0.08), (-0.43, y + 1.12, HZ1 + 0.1), "frame"); S((0.06, 2.25, 0.08), (0.43, y + 1.12, HZ1 + 0.1), "frame")
-        S((0.92, 0.06, 0.08), (0, y + 2.27, HZ1 + 0.1), "frame")
-        S((0.15, FH - 0.25, 5.0), (HX0 - 3.0, y + FH / 2 - 0.12, HZ1 + 2.6), "block")
-        S((0.15, FH - 0.25, 5.0), (HX1 + 2.5, y + FH / 2 - 0.12, HZ1 + 2.6), "block")
-        S((0.9, 2.1, 0.06), (HX1 + 1.6, y + 1.05, HZ1 + 0.05), "frame")
-        S((0.08, 0.14, 0.03), (0.65, y + 1.1, HZ1 + 0.1), "steel")
-        S((1.7, 0.04, 0.12), (0.4, y + 0.02, 0.92), "rail", f"sill{f}")
-        S((0.08, 0.22, 0.08), (-0.75, y + 2.0, LANDING_Z), "dark", f"closer{f}")
-    # guide rails and brackets
-    S((0.06, TOP - PIT, 0.06), (-1.2, (TOP + PIT) / 2, -0.1), "rail"); S((0.06, TOP - PIT, 0.06), (2.0, (TOP + PIT) / 2, -0.1), "rail")
-    S((0.05, TOP - PIT, 0.05), (CW_X - 0.3, (TOP + PIT) / 2, CW_Z), "rail"); S((0.05, TOP - PIT, 0.05), (CW_X + 0.3, (TOP + PIT) / 2, CW_Z), "rail")
-    for f in range(FLOORS + 1):
-        S((0.25, 0.05, 0.05), (-1.32, f * FH + 1.6, -0.1), "rail"); S((0.9, 0.05, 0.05), (CW_X, f * FH + 1.6, -1.25), "rail")
-    S((0.6, 0.05, 0.6), (-0.6, MR - 0.02, -0.6), "vent")
-    # machine room
-    W, D = HX1 - HX0 + 2.4, HZ1 - HZ0 + 2.4
-    S((W, 0.3, D), (cx, MR, cz), "slab")
-    S((W, MRH, 0.2), (cx, MR + MRH / 2, HZ0 - 1.3), "concrete")
-    S((0.2, MRH, D), (HX0 - 1.3, MR + MRH / 2, cz), "concrete")
-    S((0.2, MRH, D), (HX1 + 1.3, MR + MRH / 2, cz), "concrete")
-    S((W, MRH, 0.2), (cx, MR + MRH / 2, HZ1 + 1.3), "concrete")
-    S((W, 0.25, D), (cx, MR + MRH + 0.1, cz), "slab")
-    S((0.9, 2.0, 0.06), (HX1, MR + 1.15, HZ1 + 1.18), "frame")
-    S((0.7, 0.35, 0.06), (HX0 + 0.3, MR + 2.0, HZ0 - 1.18), "vent")
-    S((0.5, 0.05, 0.12), (1.0, MR + MRH - 0.05, 0), "light")
-    # machine: bedplate, gearbox, motor housing (the rotor and drum inside are their own body)
-    S((1.5, 0.12, 0.6), (SHEAVE[0] + 0.45, MY + 0.2, -0.95), "rail")
-    S((0.55, 0.55, 0.45), GEARBOX, "dark", "gearbox")
-    vis.cyl(b, n, 0.2, 0.5, (ROTOR[0], ROTOR[1], ROTOR[2]), "x", "motor", "motor")
-    S((0.12, 0.5, 0.1), (DRUM_X, MY + 0.3, -0.95), "dark")            # brake stand
-    S((0.12, 0.55, 0.12), (SHEAVE[0], MY + 0.5, -0.4), "dark")        # sheave pedestal
-    # controller, main switch and the kit's base unit + controller tap + hoist clamp
-    S((0.7, 1.4, 0.35), (-0.7, MR + 0.85, HZ0 - 0.95), "dark", "controller")
-    S((0.3, 0.4, 0.15), (-1.6, MR + 1.2, HZ0 - 1.1), "dark")
-    S((0.2, 0.14, 0.06), (-0.7, MR + 0.75, HZ0 - 0.75), "kit", "kit_tap")
-    S((0.34, 0.24, 0.1), (0.1, MR + 1.45, HZ0 - 1.12), "kit", "kit_base")
-    vis.cyl(b, n, 0.008, 0.22, (0.22, MR + 1.68, HZ0 - 1.12), "y", "dark", "kit_base_ant")
-    vis.cyl(b, n, 0.05, 0.07, (ROTOR[0] + 0.3, MY + 0.35, -0.95), "x", "kit", "kit_clamp")
-    # governor stand and deflector bracket
-    S((0.12, 0.3, 0.12), (GOV[0], MR + 0.3, GOV[2]), "dark")
-    S((0.12, 0.35, 0.12), (DEFL[0], DEFL[1] + 0.25, DEFL[2] - 0.12), "dark")
-    S((0.12, 0.3, 0.12), (GOV_PIT[0], PIT + 0.18, GOV_PIT[2]), "dark")
-    # rope holes in the slab
-    S((0.25, 0.31, 0.12), (CAR_HITCH[0], MR, -0.4), "dark"); S((0.25, 0.31, 0.12), (DEFL[0] - 0.15, MR, -0.65), "dark")
+            break
+        zc = HZ1 + WALL / 2
+        h = FH - 0.22
+        S((-0.4 - wx0, h, WALL), ((wx0 - 0.4) / 2, y + h / 2, zc), "concrete")
+        S((wx1 - 0.4, h, WALL), ((wx1 + 0.4) / 2, y + h / 2, zc), "concrete")
+        S((0.8, h - 2.1, WALL), (0, y + 2.1 + (h - 2.1) / 2, zc), "concrete")
+        # landing entrance: frame, landing door header/track inside the hoistway, sill, button, indicator
+        S((0.05, 2.15, 0.06), (-0.425, y + 1.075, HZ1 + WALL + 0.03), "frame"); S((0.05, 2.15, 0.06), (0.425, y + 1.075, HZ1 + WALL + 0.03), "frame")
+        S((0.9, 0.05, 0.06), (0, y + 2.125, HZ1 + WALL + 0.03), "frame")
+        S((1.75, 0.16, 0.06), (0.45, y + 2.28, LANDING_Z + 0.01), "dark")
+        S((1.75, 0.03, 0.1), (0.45, y + 0.015, LANDING_Z + 0.01), "rail", f"sill{f}")
+        S((0.08, 0.2, 0.06), (-0.6, y + 2.15, LANDING_Z - 0.02), "dark", f"closer{f}")
+        S((0.08, 0.16, 0.02), (0.62, y + 1.1, HZ1 + WALL + 0.01), "steel")
+        S((0.24, 0.08, 0.02), (0, y + 2.3, HZ1 + WALL + 0.01), "dark")
+        # lobby: side walls, back wall with two apartment doors, ceiling light, columns; room walls beside the hoistway
+        S((0.15, h, BZ1 - wz0 + 0.6), (BX0 + 0.075, y + h / 2, (BZ1 + wz0 - 0.6) / 2), "block")
+        S((0.15, h, BZ1 - wz0 + 0.6), (BX1 - 0.075, y + h / 2, (BZ1 + wz0 - 0.6) / 2), "block")
+        S((BX1 - BX0, h, 0.15), ((BX0 + BX1) / 2, y + h / 2, BZ1 - 0.075), "block")
+        S((BX1 - BX0, h, 0.15), ((BX0 + BX1) / 2, y + h / 2, wz0 - 0.6 + 0.075), "block")
+        S((wx0 - BX0 - 0.15, h, 0.12), ((BX0 + 0.15 + wx0) / 2, y + h / 2, wz1), "block")
+        S((BX1 - 0.15 - wx1, h, 0.12), ((BX1 - 0.15 + wx1) / 2, y + h / 2, wz1), "block")
+        for dx in (-1.6, 2.4):
+            S((0.9, 2.05, 0.05), (dx, y + 1.025, BZ1 - 0.17), "wood")
+        S((0.6, 0.04, 0.3), (0.4, y + FH - 0.26, 2.6), "light")
+        for px in (BX0 + 0.35, BX1 - 0.35):
+            S((0.4, h, 0.4), (px, y + h / 2, BZ1 - 0.35), "concrete")
+    # guide rails (T profile: flange on the brackets, blade towards the car) and brackets every floor
+    rail_h = MR - 0.3 - (PIT + 0.05)
+    ry = PIT + 0.05 + rail_h / 2
+    for rx, sgn in ((CAR_RAIL_X[0], 1), (CAR_RAIL_X[1], -1)):
+        S((0.012, rail_h, 0.09), (rx - sgn * 0.006, ry, CAR_Z), "rail")
+        S((0.065, rail_h, 0.016), (rx + sgn * 0.032, ry, CAR_Z), "rail", "car_rail" if sgn > 0 else None)
+        wall = HX0 if sgn > 0 else HX1
+        for f in range(FLOORS + 1):
+            yb = f * FH + 1.4
+            S((abs(rx - wall), 0.12, 0.012), ((rx + wall) / 2, yb, CAR_Z - 0.06), "paint")
+            S((abs(rx - wall), 0.012, 0.12), ((rx + wall) / 2, yb - 0.06, CAR_Z), "paint")
+            S((0.03, 0.06, 0.13), (rx - sgn * 0.02, yb, CAR_Z), "dark")
+    for rx in CW_RAIL_X:
+        S((0.08, rail_h, 0.01), (rx, ry, CW_Z - 0.035), "rail")
+        S((0.016, rail_h, 0.06), (rx, ry, CW_Z), "rail")
+        for f in range(FLOORS + 1):
+            S((0.08, 0.1, abs(CW_Z - 0.04 - HZ0)), (rx, f * FH + 1.4, (CW_Z - 0.04 + HZ0) / 2), "paint")
+    S((0.5, 0.04, 0.5), (HX0 + 0.45, MR + 0.02, HZ0 + 0.45), "vent")
+    # machine room on top of the hoistway walls: floor slab, walls, roof, door, window, light, hoisting beam
+    mx0, mx1, mz0, mz1 = wx0 - 0.4, wx1 + 0.6, wz0 - 0.2, wz1 + 0.5
+    S((mx1 - mx0, 0.3, mz1 - mz0), ((mx0 + mx1) / 2, MR - 0.15, (mz0 + mz1) / 2), "slab")
+    S((mx1 - mx0, MRH, WALL), ((mx0 + mx1) / 2, MR + MRH / 2, mz0 + WALL / 2), "concrete")
+    S((WALL, MRH, mz1 - mz0), (mx0 + WALL / 2, MR + MRH / 2, (mz0 + mz1) / 2), "concrete")
+    S((WALL, MRH, mz1 - mz0), (mx1 - WALL / 2, MR + MRH / 2, (mz0 + mz1) / 2), "concrete")
+    S((mx1 - mx0, MRH, WALL), ((mx0 + mx1) / 2, MR + MRH / 2, mz1 - WALL / 2), "concrete")
+    S((mx1 - mx0, 0.22, mz1 - mz0), ((mx0 + mx1) / 2, MR + MRH + 0.11, (mz0 + mz1) / 2), "slab")
+    S((0.9, 2.0, 0.05), (mx1 - 1.0, MR + 1.0, mz1 - WALL - 0.03), "frame")
+    S((0.7, 0.4, 0.05), (mx0 + 0.9, MR + 1.9, mz0 + WALL + 0.03), "vent")
+    S((0.5, 0.05, 0.12), (cx, MR + MRH - 0.03, 0), "light")
+    S((0.12, 0.2, mz1 - mz0 - 2 * WALL), (CAR_X, MR + MRH - 0.1, (mz0 + mz1) / 2), "paint")
+    # machine: steel beams on the slab, rubber pads, bedplate
+    zA, zB = SHEAVE[2] - 0.35, MOTOR_Z + 0.2
+    for bz in (zA, zB):
+        S((HX1 - HX0 + 0.4, 0.16, 0.1), (cx, MR + 0.08, bz), "paint")
+    for px in (SHEAVE[0] - 0.2, GEARBOX[0] + 0.3):
+        for pz in (zA, zB):
+            S((0.12, 0.04, 0.12), (px, MR + 0.18, pz), "rubber")
+    bx0, bx1 = SHEAVE[0] - 0.32, GEARBOX[0] + 0.4
+    S((bx1 - bx0, 0.08, zB - zA + 0.2), ((bx0 + bx1) / 2, MR + 0.24, (zA + zB) / 2), "paint")
+    base = MR + 0.28
+    # worm gearbox: housing, round cover over the bronze wheel, worm housing, oil sight; outboard sheave bearing
+    S((0.46, SHEAVE[1] - 0.1 - base, 0.62), (GEARBOX[0], (SHEAVE[1] - 0.1 + base) / 2, SHEAVE[2]), "green", "gearbox")
+    vis.cyl(b, n, 0.36, 0.44, (GEARBOX[0], SHEAVE[1], SHEAVE[2]), "x", "green")
+    vis.cyl(b, n, 0.05, 0.47, (GEARBOX[0], SHEAVE[1], SHEAVE[2]), "x", "dark")
+    vis.cyl(b, n, 0.11, DRUM_Z - 0.1 - SHEAVE[2], (GEARBOX[0], ROTOR[1], (DRUM_Z - 0.1 + SHEAVE[2]) / 2), "z", "green")
+    vis.cyl(b, n, 0.025, 0.02, (GEARBOX[0] + 0.235, ROTOR[1] + 0.05, SHEAVE[2]), "x", "light")
+    S((0.12, SHEAVE[1] - base, 0.3), (SHEAVE[0] - 0.22, (SHEAVE[1] + base) / 2, SHEAVE[2]), "green")
+    vis.cyl(b, n, 0.08, 0.14, (SHEAVE[0] - 0.22, SHEAVE[1], SHEAVE[2]), "x", "green")
+    # brake: two vertical arms pivoted low, spring rod across the top, magnet on top, base block
+    for sx in (-1, 1):
+        ax = ROTOR[0] + sx * (DRUM_R + 0.075)
+        S((0.04, 0.52, 0.06), (ax, ROTOR[1] - 0.04, DRUM_Z), "paint")
+        vis.cyl(b, n, 0.02, 0.1, (ax, ROTOR[1] - 0.28, DRUM_Z), "z", "dark")
+    S((0.46, ROTOR[1] - 0.3 - base, 0.14), (ROTOR[0], (ROTOR[1] - 0.3 + base) / 2, DRUM_Z), "paint")
+    vis.cyl(b, n, 0.012, 0.6, (ROTOR[0], ROTOR[1] + 0.2, DRUM_Z), "x", "steel")
+    for sx in (-1, 1):
+        for k in range(6):
+            vis.cyl(b, n, 0.03, 0.008, (ROTOR[0] + sx * (0.255 + k * 0.012), ROTOR[1] + 0.2, DRUM_Z), "x", "red")
+    S((0.2, 0.14, 0.14), (ROTOR[0], ROTOR[1] + 0.3, DRUM_Z), "dark", "brake_magnet")
+    # motor: housing with cooling ribs, feet, terminal box, encoder cap
+    ml = 0.52
+    vis.cyl(b, n, 0.2, ml, (ROTOR[0], ROTOR[1], MOTOR_Z), "z", "motor", "motor")
+    for k in range(9):
+        vis.cyl(b, n, 0.215, 0.012, (ROTOR[0], ROTOR[1], MOTOR_Z - ml / 2 + 0.05 + k * 0.053), "z", "motor")
+    S((0.36, ROTOR[1] - 0.1 - base, 0.4), (ROTOR[0], (ROTOR[1] - 0.1 + base) / 2, MOTOR_Z), "motor")
+    S((0.14, 0.1, 0.16), (ROTOR[0] + 0.2, ROTOR[1] + 0.12, MOTOR_Z), "dark")
+    vis.cyl(b, n, 0.08, 0.06, (ROTOR[0], ROTOR[1], MOTOR_Z + ml / 2 + 0.03), "z", "dark")
+    # controller cabinet, main switch, cable tray; the kit's base unit, controller tap and hoist clamp
+    ccx, ccz = mx0 + 0.75, mz0 + WALL + 0.2
+    S((0.8, 1.8, 0.4), (ccx, MR + 0.9, ccz), "paint", "controller")
+    S((0.78, 1.7, 0.02), (ccx, MR + 0.95, ccz + 0.21), "green")
+    S((0.3, 0.45, 0.15), (ccx + 0.85, MR + 1.4, mz0 + WALL + 0.075), "dark")
+    S((0.2, 0.05, 1.6), (ccx + 0.6, MR + 1.95, ccz + 0.7), "rail")
+    S((0.2, 0.14, 0.06), (ccx - 0.2, MR + 1.1, ccz + 0.25), "kit", "kit_tap")
+    S((0.34, 0.24, 0.1), (ccx + 1.3, MR + 1.6, mz0 + WALL + 0.05), "kit", "kit_base")
+    vis.cyl(b, n, 0.008, 0.22, (ccx + 1.42, MR + 1.83, mz0 + WALL + 0.05), "y", "dark", "kit_base_ant")
+    vis.cyl(b, n, 0.04, 0.06, (ROTOR[0] + 0.2, ROTOR[1] + 0.12, MOTOR_Z + 0.12), "z", "kit", "kit_clamp")
+    # governor stand and switch; deflector hangers under the slab; tension pulley frame in the pit
+    S((0.3, 0.4, 0.14), (GOV[0], MR + 0.2, GOV[2] - 0.12), "paint")
+    S((0.1, 0.12, 0.08), (GOV[0] + 0.2, MR + 0.3, GOV[2] - 0.12), "dark")
+    for dx in (-0.12, 0.12):
+        S((0.06, 0.36, 0.06), (DEFL[0] + dx, DEFL[1] + 0.18, DEFL[2]), "paint")
+    S((0.4, 0.12, 0.14), (GOV_PIT[0], PIT + 0.06, GOV_PIT[2] - 0.12), "paint")
+    S((0.04, 0.5, 0.04), (GOV_PIT[0], PIT + 0.35, GOV_PIT[2] - 0.12), "paint")
+    # rope holes in the machine-room slab
+    S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CAR_Z), "dark"); S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CW_Z), "dark")
+    S((0.1, 0.31, 0.1), (GOV[0] - GOV_R, MR - 0.15, GOV[2]), "dark"); S((0.1, 0.31, 0.1), (GOV[0] + GOV_R, MR - 0.15, GOV[2]), "dark")
 
 
 def build_car(vis, car, y0):
+    """Car sling (stiles, crosshead, safety plank), roller guides, platform, cab, car-top items, door operator."""
     b, n = car, "car"
     B = lambda size, pos, c, tag=None: vis.box(b, n, size, (pos[0], pos[1] + y0, pos[2]), c, tag)
-    B((2.6, 0.12, 1.9), (0.4, 0.0, -0.1), "car"); B((2.6, 0.08, 1.9), (0.4, 2.36, -0.1), "car")
-    B((0.06, 2.3, 1.9), (-0.87, 1.18, -0.1), "car"); B((0.06, 2.3, 1.9), (1.67, 1.18, -0.1), "car")
-    B((2.6, 2.3, 0.06), (0.4, 1.18, -1.02), "car")
-    B((0.45, 2.3, 0.06), (-0.62, 1.18, 0.82), "car"); B((1.3, 2.3, 0.06), (1.05, 1.18, 0.82), "car")
-    B((2.9, 0.1, 0.12), (0.4, 2.62, -0.1), "dark", "crosshead")
-    B((0.2, 0.12, 0.2), (CAR_HITCH[0], 2.62, CAR_HITCH[2]), "steel", "hitch")
-    for i, (x, y) in enumerate([(-1.12, 2.5), (1.92, 2.5), (-1.12, -0.1), (1.92, -0.1)]):
-        B((0.1, 0.14, 0.1), (x, y, -0.1), "dark", f"guide{i}")
-    B((2.0, 0.22, 0.1), (0.6, 2.52, 0.78), "dark")                    # door header
-    B((1.9, 0.03, 0.06), (0.6, 2.4, 0.83), "rail", "door_rail")
-    # SIDOOR at data-sheet sizes: M3 L motor (236 mm, Ø63, gear 85 x 98 mm) and the AT40 relay (320 x 60 x 80 mm)
-    vis.cyl(b, n, 0.0315, 0.151, (1.45 - 0.118, 2.70 + y0, 0.80), "x", "motor", "m3")
-    B((0.085, 0.098, 0.085), (1.45, 2.70, 0.80), "dark")
-    B((0.32, 0.06, 0.08), (0.75, 2.69, 0.70), "at40", "at40")
-    B((1.7, 0.012, 0.03), (0.6, 2.57, 0.88), "belt", "belt"); B((1.7, 0.012, 0.03), (0.6, 2.47, 0.88), "belt")
-    vis.cyl(b, n, 0.05, 0.05, (-0.25, 2.52 + y0, 0.86), "z", "steel")  # belt idler (static look)
-    # kit on the car: car-top module (radio), car accelerometer, door current clamp
-    B((0.32, 0.14, 0.22), (0.1, 2.75, 0.1), "kit", "kit_car")
-    vis.cyl(b, n, 0.006, 0.16, (0.22, 2.9 + y0, 0.1), "y", "dark")
-    B((0.06, 0.04, 0.06), (-0.4, 2.7, 0.1), "kit", "kit_acc_car")
-    vis.cyl(b, n, 0.025, 0.04, (1.2, 2.70 + y0, 0.80), "x", "kit", "kit_clamp_door")
-    B((0.3, 0.04, 0.04), (GOV_ARM[0] + 0.12, GOV_ARM[1], GOV_ARM[2]), "rail", "gov_arm")
+    C = lambda r, h, pos, ax, c, tag=None: vis.cyl(b, n, r, h, (pos[0], pos[1] + y0, pos[2]), ax, c, tag)
+    x0, x1 = CAR_X - CAR_W / 2, CAR_X + CAR_W / 2
+    z0, z1 = CAR_FRONT - CAR_D, CAR_FRONT
+    for sx in (x0 - 0.1, x1 + 0.1):
+        B((0.08, 3.25, 0.16), (sx, 1.42, CAR_Z), "paint")
+    B((x1 - x0 + 0.36, 0.2, 0.16), (CAR_X, 2.98, CAR_Z), "paint", "crosshead")
+    B((x1 - x0 + 0.36, 0.2, 0.18), (CAR_X, -0.26, CAR_Z), "paint", "plank")
+    for sx in (x0 - 0.1, x1 + 0.1):
+        B((0.12, 0.14, 0.14), (sx + (0.06 if sx < CAR_X else -0.06), -0.26, CAR_Z), "dark")
+    for i, (rx, sgn, gy) in enumerate([(CAR_RAIL_X[0], 1, 3.12), (CAR_RAIL_X[1], -1, 3.12), (CAR_RAIL_X[0], 1, -0.42), (CAR_RAIL_X[1], -1, -0.42)]):
+        B((0.1, 0.18, 0.22), (rx + sgn * 0.13, gy, CAR_Z), "dark", f"guide{i}")
+        C(0.04, 0.03, (rx + sgn * 0.105, gy, CAR_Z), "z", "rubber")
+        C(0.04, 0.03, (rx + sgn * 0.035, gy, CAR_Z - 0.05), "x", "rubber")
+        C(0.04, 0.03, (rx + sgn * 0.035, gy, CAR_Z + 0.05), "x", "rubber")
+    B((0.3, 0.03, 0.14), (CAR_X, 3.1, CAR_Z), "steel", "hitch")
+    for k in range(4):
+        hx = CAR_X - 0.045 + k * 0.03
+        C(0.006, 0.25, (hx, 3.2, CAR_Z), "y", "steel")
+        C(0.016, 0.1, (hx, 3.15, CAR_Z), "y", "red")
+    B((CAR_W + 0.06, 0.14, CAR_D + 0.06), (CAR_X, -0.07, (z0 + z1) / 2), "dark")
+    B((CAR_W, 0.02, CAR_D), (CAR_X, 0.01, (z0 + z1) / 2), "tile")
+    B((0.04, CAB_H, CAR_D), (x0 + 0.02, CAB_H / 2, (z0 + z1) / 2), "car")
+    B((0.04, CAB_H, CAR_D), (x1 - 0.02, CAB_H / 2, (z0 + z1) / 2), "car")
+    B((CAR_W, CAB_H, 0.04), (CAR_X, CAB_H / 2, z0 + 0.02), "car")
+    B((x1 - 0.4, CAB_H, 0.04), ((0.4 + x1) / 2, CAB_H / 2, z1 - 0.02), "car")
+    B((-0.4 - x0, CAB_H, 0.04), ((x0 - 0.4) / 2, CAB_H / 2, z1 - 0.02), "car")
+    B((CAR_W + 0.06, 0.1, CAR_D + 0.06), (CAR_X, CAB_H + 0.05, (z0 + z1) / 2), "cabin")
+    B((0.8, 0.02, 0.3), (CAR_X, CAB_H - 0.01, (z0 + z1) / 2), "light")
+    B((CAR_W - 0.2, 0.04, 0.03), (CAR_X, 0.9, z0 + 0.07), "steel")
+    B((0.2, 0.9, 0.02), (x0 + 0.05, 1.2, z1 - 0.3), "steel")
+    for px, pz in ((x0 + 0.05, z0 + 0.05), (x1 - 0.05, z0 + 0.05), (x0 + 0.05, z1 - 0.35), (x1 - 0.05, z1 - 0.35)):
+        B((0.03, 0.7, 0.03), (px, CAB_H + 0.45, pz), "rail")
+    B((CAR_W - 0.1, 0.03, 0.03), (CAR_X, CAB_H + 0.8, z0 + 0.05), "rail")
+    B((0.03, 0.03, CAR_D - 0.4), (x0 + 0.05, CAB_H + 0.8, (z0 + z1 - 0.3) / 2), "rail")
+    B((0.03, 0.03, CAR_D - 0.4), (x1 - 0.05, CAB_H + 0.8, (z0 + z1 - 0.3) / 2), "rail")
+    B((0.25, 0.15, 0.12), (x1 - 0.3, CAB_H + 0.17, z0 + 0.2), "dark")
+    B((0.32, 0.14, 0.22), (CAR_X - 0.35, CAB_H + 0.17, z0 + 0.4), "kit", "kit_car")
+    C(0.006, 0.16, (CAR_X - 0.23, CAB_H + 0.32, z0 + 0.4), "y", "dark")
+    B((0.06, 0.04, 0.06), (CAR_X - 0.6, CAB_H + 0.12, CAR_Z), "kit", "kit_acc_car")
+    # door operator over the front: header, track, SIDOOR M3 motor + gear, AT40 controller, belt, idler
+    B((CAR_W, 0.2, 0.1), (CAR_X, 2.55, z1 - 0.03), "dark")
+    B((CAR_W - 0.1, 0.03, 0.04), (CAR_X, 2.4, DOOR_Z - 0.02), "rail", "door_rail")
+    C(0.0315, 0.151, (PULLEY[0], 2.72, DOOR_Z - 0.06 - 0.118), "z", "motor", "m3")
+    B((0.085, 0.098, 0.085), (PULLEY[0], 2.72, DOOR_Z - 0.06), "dark")
+    B((0.32, 0.06, 0.08), (CAR_X - 0.1, 2.7, z1 - 0.12), "at40", "at40")
+    L = PULLEY[0] + 0.45
+    B((L, 0.012, 0.03), ((PULLEY[0] - 0.45) / 2, PULLEY[1] + 0.05, DOOR_Z + 0.02), "belt", "belt")
+    B((L, 0.012, 0.03), ((PULLEY[0] - 0.45) / 2, PULLEY[1] - 0.05, DOOR_Z + 0.02), "belt")
+    C(0.05, 0.05, (-0.45, PULLEY[1], DOOR_Z), "z", "steel")
+    C(0.025, 0.04, (PULLEY[0] - 0.1, 2.72, DOOR_Z - 0.06), "x", "kit", "kit_clamp_door")
+    # governor rope clamp (safety lever) from the left stile
+    B((abs(GOV_ARM[0] - (x0 - 0.1)) + 0.05, 0.04, 0.04), (((x0 - 0.1) + GOV_ARM[0]) / 2, GOV_ARM[1], GOV_ARM[2]), "rail", "gov_arm")
+    B((0.06, 0.06, abs(GOV_ARM[2] - CAR_Z)), (x0 - 0.1, GOV_ARM[1], (GOV_ARM[2] + CAR_Z) / 2), "rail")
+    B((0.1, 0.1, 0.1), (x0 + 0.2, -0.38, z0 + 0.15), "dark", "travel_hook")
 
 
 def build_cw(vis, cw):
     p = cw.GetPos()
-    vis.box(cw, "cw", (0.5, CW_H, 0.22), (p.x, p.y, p.z), "cw", "cw")
-    vis.box(cw, "cw", (0.14, 0.08, 0.05), (p.x, p.y + CW_H / 2 + 0.04, p.z + 0.12), "kit", "kit_cw")
-    vis.box(cw, "cw", (0.12, 0.12, 0.12), (p.x, p.y + CW_H / 2 + 0.06, p.z), "steel")
+    X, Y, Z = p.x, p.y, p.z
+    B = lambda size, pos, c, tag=None: vis.box(cw, "cw", size, (X + pos[0], Y + pos[1], Z + pos[2]), c, tag)
+    h = CW_H
+    for sx in (-0.47, 0.47):
+        B((0.06, h + 0.3, 0.14), (sx, 0, 0), "paint")
+    B((1.0, 0.12, 0.14), (0, h / 2 + 0.09, 0), "paint", "cw")
+    B((1.0, 0.12, 0.14), (0, -h / 2 - 0.09, 0), "paint")
+    for k in range(18):
+        B((0.86, 0.09, 0.12), (0, -h / 2 + 0.06 + k * 0.105, 0), "cw")
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            B((0.08, 0.1, 0.1), (sx * 0.52, sy * (h / 2 + 0.12), 0), "dark")
+    B((0.14, 0.08, 0.05), (0.25, h / 2 + 0.19, 0.08), "kit", "kit_cw")
+    B((0.3, 0.03, 0.12), (0, h / 2 + 0.16, 0), "steel")
+    for k in range(4):
+        vis.cyl(cw, "cw", 0.006, 0.22, (X - 0.045 + k * 0.03, Y + h / 2 + 0.27, Z), "y", "steel")
 
 
 def build_door(vis, door, y0):
-    vis.box(door, "door", (0.8, 2.2, 0.05), (0, 1.18 + y0, DOOR_Z), "door", "door")
-    vis.box(door, "door", (0.8, 0.1, 0.04), (0, 2.33 + y0, DOOR_Z), "steel", "hanger")
-    vis.box(door, "door", (0.05, 0.03, 0.05), (0.15, 2.36 + y0, 0.9), "kit", "kit_acc_door")
+    vis.box(door, "door", (0.84, 2.12, 0.04), (0, 1.08 + y0, DOOR_Z), "door", "door")
+    vis.box(door, "door", (0.84, 0.12, 0.03), (0, 2.3 + y0, DOOR_Z), "steel", "hanger")
+    vis.box(door, "door", (0.05, 0.03, 0.05), (0.15, 2.3 + y0, DOOR_Z + 0.04), "kit", "kit_acc_door")
+    vis.box(door, "door", (0.04, 0.3, 0.04), (-0.3, 2.0 + y0, DOOR_Z + 0.04), "dark")
 
 
 def build_rotor(vis, rotor):
     c = ROTOR
-    vis.cyl(rotor, "rotor", 0.03, 0.9, (c[0] - 0.2, c[1], c[2]), "x", "steel")                  # shaft through the drum
-    vis.cyl(rotor, "rotor", DRUM_R, 0.12, (DRUM_X, c[1], c[2]), "x", "steel", "drum")
-    vis.spokes(rotor, "rotor", (DRUM_X, c[1], c[2]), DRUM_R, 0.12, "x", 2)
-    vis.cyl(rotor, "rotor", 0.14, 0.03, (c[0] + 0.29, c[1], c[2]), "x", "dark", "fan")
-    vis.spokes(rotor, "rotor", (c[0] + 0.29, c[1], c[2]), 0.14, 0.03, "x", 3)
+    vis.cyl(rotor, "rotor", 0.03, MOTOR_Z - SHEAVE[2], (c[0], c[1], (MOTOR_Z + SHEAVE[2]) / 2), "z", "steel")
+    vis.cyl(rotor, "rotor", DRUM_R, 0.12, (c[0], c[1], DRUM_Z), "z", "steel", "drum")
+    vis.spokes(rotor, "rotor", (c[0], c[1], DRUM_Z), DRUM_R, 0.12, "z", 2)
+    vis.cyl(rotor, "rotor", 0.07, 0.04, (c[0], c[1], MOTOR_Z + 0.31), "z", "dark", "fan")
+    vis.spokes(rotor, "rotor", (c[0], c[1], MOTOR_Z + 0.31), 0.07, 0.045, "z", 1, "kit")
 
 
-def build_wheel(vis, body, name, centre, r, width, n_spokes, tag=None):
-    vis.cyl(body, name, r, width, centre, "z", "steel", tag)
-    vis.spokes(body, name, centre, r, width, "z", n_spokes)
+def build_sheave(vis, sheave):
+    c = SHEAVE
+    for dx in (-0.08, 0.08):
+        vis.cyl(sheave, "sheave", SHEAVE_R + 0.02, 0.03, (c[0] + dx, c[1], c[2]), "x", "steel", "sheave" if dx < 0 else None)
+    for k in range(3):
+        vis.cyl(sheave, "sheave", SHEAVE_R + 0.008, 0.01, (c[0] - 0.03 + k * 0.03, c[1], c[2]), "x", "steel")
+    vis.cyl(sheave, "sheave", SHEAVE_R - 0.004, 0.13, c, "x", "dark")
+    vis.spokes(sheave, "sheave", (c[0] - 0.1, c[1], c[2]), SHEAVE_R, 0.02, "x", 3)
+    vis.cyl(sheave, "sheave", 0.06, 0.62, (c[0] + 0.12, c[1], c[2]), "x", "steel")
+
+
+def build_wheel(vis, body, name, centre, r, width, axis, n_spokes, tag=None, color="steel"):
+    vis.cyl(body, name, r, width, centre, axis, color, tag)
+    vis.spokes(body, name, centre, r, width, axis, n_spokes)

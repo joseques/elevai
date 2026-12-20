@@ -20,6 +20,11 @@ WIRES = ("dir_up", "dir_down", "brake_release", "door_zone", "cmd_open", "cmd_cl
 RATE = 100
 
 
+def geo_dict():
+    """Every layout constant of elevsim.geometry (numbers and points), for the viewer's ropes and cameras."""
+    return {k: v for k, v in vars(GEO).items() if k.isupper() and isinstance(v, (int, float, tuple))}
+
+
 def record(run, dest):
     """Run one trip and keep every 10th physics step (1 ms steps -> 100 Hz)."""
     p = run.plant
@@ -63,10 +68,7 @@ def main(out_dir):
                         for name, b in p.bodies.items()},
                 struct=sorted(GEO.STRUCT),
                 colors={k: "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in v) for k, v in GEO.COL.items()},
-                geo=dict(FH=GEO.FH, FLOORS=GEO.FLOORS, TOP=GEO.TOP, PIT=GEO.PIT, MR=GEO.MR, MY=GEO.MY,
-                         SHEAVE=GEO.SHEAVE, SHEAVE_R=GEO.SHEAVE_R, DEFL=GEO.DEFL, DEFL_R=GEO.DEFL_R, GOV=GEO.GOV,
-                         GOV_PIT=GEO.GOV_PIT, GOV_R=GEO.GOV_R, CAR_HITCH=GEO.CAR_HITCH, CW_HITCH=GEO.CW_HITCH,
-                         GOV_ARM=GEO.GOV_ARM, HX0=GEO.HX0, HX1=GEO.HX1, HZ0=GEO.HZ0, HZ1=GEO.HZ1),
+                geo=geo_dict(),
                 wires=WIRES, rate=RATE)
         rec, frames = record(run, 3)
         K, tr = rec["kit"], rec["trace"]

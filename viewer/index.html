@@ -107,9 +107,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <button class="pri" id="play">Pausa</button>
         <select id="spd" aria-label="Velocidad"><option value="1">Tiempo real</option><option value="0.25">Lento ×0,25</option><option value="3">Rápido ×3</option></select>
       </div>
-      <div><label for="xr">Rayos X sobre el edificio</label><input type="range" id="xr" min="0" max="100" value="65"></div>
+      <div><label for="xr">Rayos X sobre el edificio</label><input type="range" id="xr" min="0" max="100" value="30"></div>
       <div class="row"><select id="cut" aria-label="Corte"><option value="none">Sin corte</option><option value="z" selected>Corte frontal</option><option value="x">Corte lateral</option><option value="y">Corte horizontal</option></select></div>
-      <div><label for="cutpos">Posición del corte</label><input type="range" id="cutpos" min="0" max="1000" value="180"></div>
+      <div><label for="cutpos">Posición del corte</label><input type="range" id="cutpos" min="0" max="1000" value="0"></div>
       <div><label for="scrub">Momento del viaje</label><input type="range" id="scrub" min="0" max="1000" value="0"></div>
       <div class="read">
         <div><small>Altura de cabina</small><strong id="r-y">0,00 m</strong></div>
@@ -242,7 +242,7 @@ function buildScene(S){
   const carLight = new THREE.PointLight(0xfff6e8, 0.6, 3.5); carLight.position.set(0.4, 2.1, -0.1); BODY.car.add(carLight);
   // ropes: 4 hoist ropes, governor rope, travel cable (tubes rebuilt each frame from the bodies' poses)
   const ropeMat = new THREE.MeshStandardMaterial({color:0x2a2c30, metalness:.6, roughness:.4});
-  ropes.hoist = [-0.045, -0.015, 0.015, 0.045].map(dz => ({dz, m: new THREE.Mesh(new THREE.BufferGeometry(), ropeMat)}));
+  ropes.hoist = [-0.045, -0.015, 0.015, 0.045].map(dx => ({dx, m: new THREE.Mesh(new THREE.BufferGeometry(), ropeMat)}));
   ropes.gov = {m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color:0x8a6d1f, metalness:.5, roughness:.45}))};
   ropes.travel = {m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color:0x222428, roughness:.7}))};
   [...ropes.hoist, ropes.gov, ropes.travel].forEach(r => { r.m.castShadow = true; scene.add(r.m); });
@@ -250,29 +250,33 @@ function buildScene(S){
 }
 
 /* rope routing: straight runs between the bodies' attachment points, arcs where they wrap a sheave */
-const arc = (c, r, a0, a1, z, n=14) => Array.from({length:n+1}, (_, k) => { const a = a0 + (a1 - a0) * k/n; return V3(c[0] + r*Math.cos(a), c[1] + r*Math.sin(a), z); });
+const arc = (c, r, a0, a1, z, n=24) => Array.from({length:n+1}, (_, k) => { const a = a0 + (a1 - a0) * k/n; return V3(c[0] + r*Math.cos(a), c[1] + r*Math.sin(a), z); });
 function tangentAngle(P, C, r, cw){ const dx = P[0]-C[0], dy = P[1]-C[1], d = Math.hypot(dx, dy), phi = Math.atan2(dy, dx), al = Math.acos(r/d); return cw ? phi - al : phi + al; }
 function tube(mesh, pts, rad){
   const path = new THREE.CurvePath();
   for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i-1]) > 1e-10) path.add(new THREE.LineCurve3(pts[i-1], pts[i]));
-  mesh.geometry.dispose(); mesh.geometry = new THREE.TubeGeometry(path, Math.min(400, 40 + pts.length*4), rad, 6, false);
+  mesh.geometry.dispose(); mesh.geometry = new THREE.TubeGeometry(path, Math.min(900, 80 + pts.length*6), rad, 12, false);
 }
 function updateRopes(){
-  const car = BODY.car.position, cw = BODY.cw.position, Sv = G.SHEAVE, Dv = G.DEFL;
-  const dA = tangentAngle([Sv[0] + G.SHEAVE_R, Sv[1]], Dv, G.DEFL_R, true);
+  const car = BODY.car.position, cw = BODY.cw.position, Sv = G.SHEAVE, Dv = G.DEFL, R = G.SHEAVE_R, Rd = G.DEFL_R;
+  // hoist ropes: sheave and deflector turn about x, so their arcs lie in the y-z plane (angle measured from +z towards +y)
+  const yz = (c, r, a0, a1, x, n=24) => Array.from({length:n+1}, (_, k) => { const a = a0 + (a1 - a0)*k/n; return V3(x, c[1] + r*Math.sin(a), c[2] + r*Math.cos(a)); });
+  const P = [Sv[2] - R, Sv[1]], C = [Dv[2], Dv[1]], dz = P[0]-C[0], dy = P[1]-C[1], d = Math.hypot(dz, dy);
+  const aT = Math.atan2(dy, dz) - Math.acos(Rd/d);
   ropes.hoist.forEach(r => {
-    const zs = Sv[2] + r.dz, zd = Dv[2] + r.dz;
-    const pts = [V3(car.x + G.CAR_HITCH[0], car.y + G.CAR_HITCH[1], zs), ...arc(Sv, G.SHEAVE_R, Math.PI, 0, zs), ...arc(Dv, G.DEFL_R, dA, 0, zd, 6), V3(cw.x + G.CW_HITCH[0] + G.DEFL_R*0, cw.y + G.CW_HITCH[1], zd)];
-    pts[pts.length-1].x = Dv[0] + G.DEFL_R;
+    const x = Sv[0] + r.dx;
+    const pts = [V3(car.x + G.CAR_HITCH[0] + r.dx, car.y + G.CAR_HITCH[1] + 0.25, G.CAR_HITCH[2]), ...yz(Sv, R, 0, Math.PI, x), ...yz(Dv, Rd, aT, Math.PI, x, 16), V3(x, cw.y + G.CW_HITCH[1] + 0.03, Dv[2] - Rd)];
     tube(r.m, pts, 0.005);
   });
+  // governor rope: endless loop over the governor sheave and the pit tension pulley, clamped to the car's safety lever
   const arm = V3(car.x + G.GOV_ARM[0], car.y + G.GOV_ARM[1], G.GOV_ARM[2]);
-  tube(ropes.gov.m, [arm, ...arc(G.GOV, G.GOV_R, Math.PI, 0, G.GOV[2]), ...arc(G.GOV_PIT, G.GOV_R, 0, -Math.PI, G.GOV_PIT[2]), arm.clone()], 0.004);
-  // travel cable: inextensible, hangs in a U between the car underside and the hoistway mid-wall point
-  const yFix = (G.TOP + G.PIT)/2, yCar = car.y - 0.1, L = yFix + 0 - 2*(G.PIT + 0.35), yb = (yCar + yFix - L)/2, xc = -1.0, xf = -1.25, z = -1.15, rr = (xc - xf)/2;
-  tube(ropes.travel.m, [V3(xc, yCar, z), V3(xc, yb + Math.abs(rr), z), ...arc([(xc + xf)/2, yb + Math.abs(rr)], Math.abs(rr), 0, -Math.PI, z, 8), V3(xf, yFix, z)], 0.012);
+  tube(ropes.gov.m, [arm, ...arc(G.GOV, G.GOV_R, Math.PI, 0, G.GOV[2], 24), ...arc(G.GOV_PIT, G.GOV_R, 0, -Math.PI, G.GOV_PIT[2], 24), arm.clone()], 0.0045);
+  // travel cable: inextensible flat cable hanging in a U from the car underside to the hoistway mid-wall point
+  const hook = TAG.travel_hook.getWorldPosition(new THREE.Vector3());
+  const yFix = (G.TOP + G.PIT)/2, xf = G.HX0 + 0.06, z = hook.z, rr = (hook.x - xf)/2, L = yFix - 2*(G.PIT + 0.35) + 2*rr;
+  const yb = (hook.y + yFix - L)/2 + rr;
+  tube(ropes.travel.m, [hook, V3(hook.x, yb, z), ...arc([(hook.x + xf)/2, yb], rr, 0, -Math.PI, z, 16), V3(xf, yFix, z)], 0.012);
 }
-
 /* kit links: solid = cable, dashed = radio to the base unit */
 const wireMat = new THREE.LineBasicMaterial({color:0xb38f00});
 const radioMat = new THREE.LineDashedMaterial({color:0xd9a800, dashSize:0.18, gapSize:0.12});
@@ -291,7 +295,7 @@ function updateKitLinks(now){
 }
 
 const LABELS = [
-  ['Motor', 'motor', ''], ['Tambor de freno', 'drum', 'brake'], ['Zapata de freno', 'shoe_a', 'brake'], ['Polea de tracción', 'sheave', ''], ['Reductor', 'gearbox', ''],
+  ['Motor', 'motor', ''], ['Tambor de freno', 'drum', 'brake'], ['Imán de freno', 'brake_magnet', 'brake'], ['Travesaño del chasis', 'crosshead', ''], ['Riel guía', 'car_rail', ''], ['Zapata de freno', 'shoe_a', 'brake'], ['Polea de tracción', 'sheave', ''], ['Reductor a sin fin', 'gearbox', ''],
   ['Polea de desvío', 'defl', ''], ['Limitador de velocidad', 'gov', ''], ['Polea tensora del limitador', 'gov_pit', ''], ['Amortiguadores', 'buffer_car', ''],
   ['Controlador', 'controller', ''], ['Contrapeso', 'cw', ''], ['SIDOOR AT40', 'at40', ''], ['Motor SIDOOR M3', 'm3', ''], ['Polea de correa', 'pulley', 'belt'],
   ['Rodillos', 'roller1', 'rollers'], ['Colgador', 'hanger', 'hanger'], ['Guiadores', 'guide1', 'guides'], ['Umbral piso 3', 'sill3', 'sill'], ['Cerrador piso 3', 'closer3', 'closer'],
@@ -312,11 +316,11 @@ function setBad(key){
 }
 
 const CAMS = {
-  car: y => ({pos:[4.6, y + 2.6, 5.2], tgt:[0.4, y + 1.3, 0]}),
-  door: y => ({pos:[1.4, y + 1.9, 3.4], tgt:[0.3, y + 1.6, 0.8]}),
-  machine: () => ({pos:[5.2, G.MR + 3.4, 4.6], tgt:[1.2, G.MR + 0.8, -0.6]}),
-  pit: () => ({pos:[4.4, G.PIT + 2.6, 4.6], tgt:[0.8, G.PIT + 0.5, -0.3]}),
-  shaft: () => ({pos:[17, G.TOP/2 + 4, 22], tgt:[0.8, G.TOP/2, 0]})
+  car: y => ({pos:[3.6, y + 2.4, 4.4], tgt:[0.4, y + 1.6, 0]}),
+  door: y => ({pos:[1.3, y + 2.2, 2.6], tgt:[0.5, y + 2.0, 0.8]}),
+  machine: () => ({pos:[3.4, G.MR + 2.3, 3.2], tgt:[0.7, G.MR + 0.7, -0.2]}),
+  pit: () => ({pos:[3.0, G.PIT + 1.9, 3.4], tgt:[0.4, G.PIT + 0.4, -0.4]}),
+  shaft: () => ({pos:[16, G.TOP/2 + 3, 24], tgt:[0.4, G.TOP/2, 0]})
 };
 function setCam(mode, y){
   camMode = mode; const c = CAMS[mode](y || 0);
@@ -329,7 +333,7 @@ const cutPlane = new THREE.Plane(V3(0, 0, -1), 0);
 let CUT;
 function applyView(){
   if (!G) return;
-  CUT = CUT || {z:[G.HZ1 - 0.2, G.HZ1 + 5.2, [0,0,-1]], x:[G.HX0 - 3.5, G.HX1 + 3.2, [-1,0,0]], y:[G.PIT - 0.5, G.MR + 3.0, [0,-1,0]]};
+  CUT = CUT || {z:[G.HZ1 - 0.06, G.HZ1 + 4.0, [0,0,-1]], x:[G.HX0 - 0.1, G.HX1 + 2.4, [-1,0,0]], y:[G.PIT - 0.5, G.MR + 3.0, [0,-1,0]]};
   const v = +$('xr').value / 100, mode = $('cut').value, u = +$('cutpos').value / 1000;
   if (mode !== 'none') { const [a, b, n] = CUT[mode]; cutPlane.normal.set(...n); cutPlane.constant = a + (b - a) * u; }
   STRUCT.forEach(m => { m.transparent = v > 0; m.opacity = 1 - 0.92 * v; m.depthWrite = v < 0.35; m.clippingPlanes = mode === 'none' ? [] : [cutPlane]; m.needsUpdate = true; });

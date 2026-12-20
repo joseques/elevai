@@ -57,28 +57,29 @@ class ElevatorPlant:
         y0 = start_floor * self.FH
         self.car = self._body("car", self.m_car, (0, y0, 0))
         self._joint(chrono.ChLinkLockPrismatic(), self.car, ground, (0, y0, 0), vert)
-        self.cw0 = GEO.TOP - 3.8 - y0
+        self.cw0 = GEO.CW_TOP_AT_FLOOR0 - GEO.CW_H / 2 - y0
         self.cw = self._body("cw", self.m_cw, (GEO.CW_X, self.cw0, GEO.CW_Z))
         self._joint(chrono.ChLinkLockPrismatic(), self.cw, ground, (GEO.CW_X, self.cw0, GEO.CW_Z), vert)
 
-        # traction sheave (rotates about -z, so a positive angle lifts the car rope on its left side)
+        # traction sheave (axis -x, so a positive angle lifts the car rope on its front side)
+        about_mx = chrono.QuatFromAngleY(-math.pi / 2)
         self.sheave = self._body("sheave", 400.0, GEO.SHEAVE, inertia=v("sheave_inertia"))
         self.hoist = chrono.ChLinkMotorRotationTorque()
-        self.hoist.Initialize(self.sheave, ground, chrono.ChFramed(V(*GEO.SHEAVE), about_mz))
+        self.hoist.Initialize(self.sheave, ground, chrono.ChFramed(V(*GEO.SHEAVE), about_mx))
         self.hoist_fn = chrono.ChFunctionSetpoint(); self.hoist.SetTorqueFunction(self.hoist_fn); s.Add(self.hoist)
         # motor rotor with brake drum, geared rigidly to the sheave
         self.rotor = self._body("rotor", 40.0, GEO.ROTOR, inertia=v("motor_inertia"))
         self.rotor_link = chrono.ChLinkMotorRotationTorque()
-        self.rotor_link.Initialize(self.rotor, ground, chrono.ChFramed(V(*GEO.ROTOR), about_x))
+        self.rotor_link.Initialize(self.rotor, ground, chrono.ChFramed(V(*GEO.ROTOR)))      # worm shaft along z
         self.rotor_fn = chrono.ChFunctionSetpoint(); self.rotor_link.SetTorqueFunction(self.rotor_fn); s.Add(self.rotor_link)
-        self._gear(self.rotor, V(1, 0, 0), self.sheave, V(0, 0, -1), 1.0 / self.N)
-        # brake shoes above and below the drum
+        self._gear(self.rotor, V(0, 0, 1), self.sheave, V(-1, 0, 0), 1.0 / self.N)
+        # brake shoes on both sides of the drum (they slide along x)
         self.shoes = []
         for name, sgn in (("shoe_a", 1), ("shoe_b", -1)):
-            pos = (GEO.DRUM_X, GEO.ROTOR[1] + sgn * (GEO.DRUM_R + 0.03), GEO.ROTOR[2])
+            pos = (GEO.ROTOR[0] + sgn * (GEO.DRUM_R + 0.02), GEO.ROTOR[1], GEO.DRUM_Z)
             b = self._body(name, 20.0, pos)
-            self._joint(chrono.ChLinkLockPrismatic(), b, ground, pos, vert)
-            self.shoes.append((b, sgn, pos[1], b.AddAccumulator()))
+            self._joint(chrono.ChLinkLockPrismatic(), b, ground, pos, horiz)
+            self.shoes.append((b, sgn, pos[0], b.AddAccumulator()))
         self.brake_cmd, self.brake_on, self.brake_angle = True, True, 0.0
         # overspeed governor + tension pulley (turned by the car), deflector (turned by the counterweight)
         self.gov = self._body("gov", 8.0, GEO.GOV, inertia=0.08)
@@ -88,8 +89,8 @@ class ElevatorPlant:
         self._joint(chrono.ChLinkLockRevolute(), self.gov_pit, ground, GEO.GOV_PIT, about_mz)
         self._gear_translation(self.car, V(0, 1, 0), self.gov_pit, V(0, 0, -1), 1.0 / GEO.GOV_R)
         self.defl = self._body("defl", 30.0, GEO.DEFL, inertia=0.3)
-        self._joint(chrono.ChLinkLockRevolute(), self.defl, ground, GEO.DEFL, about_mz)
-        self._gear_translation(self.cw, V(0, 1, 0), self.defl, V(0, 0, 1), 1.0 / GEO.DEFL_R)   # rope leaves on its right side
+        self._joint(chrono.ChLinkLockRevolute(), self.defl, ground, GEO.DEFL, about_x)
+        self._gear_translation(self.cw, V(0, 1, 0), self.defl, V(1, 0, 0), 1.0 / GEO.DEFL_R)   # rope leaves on its back side
 
         # rope references at the start, pre-stretched by the static load
         self.yc_ref0, self.yw_ref0 = y0, self.cw0
@@ -131,21 +132,24 @@ class ElevatorPlant:
             GEO.build_cw(self.vis, self.cw)
             GEO.build_door(self.vis, self.door, y0)
             GEO.build_rotor(self.vis, self.rotor)
-            GEO.build_wheel(self.vis, self.sheave, "sheave", GEO.SHEAVE, GEO.SHEAVE_R, 0.16, 3, "sheave")
-            self.vis.cyl(self.sheave, "sheave", 0.06, 0.5, (GEO.SHEAVE[0], GEO.SHEAVE[1], GEO.SHEAVE[2] - 0.3), "z", "steel")   # output shaft into the gearbox
-            for name, body, c in (("gov", self.gov, GEO.GOV), ("gov_pit", self.gov_pit, GEO.GOV_PIT), ("defl", self.defl, GEO.DEFL)):
-                build_r = GEO.GOV_R if name != "defl" else GEO.DEFL_R
-                GEO.build_wheel(self.vis, body, name, c, build_r, 0.06, 2, name)
-            GEO.build_wheel(self.vis, self.pulley, "pulley", pp, 0.05, 0.05, 2, "pulley")
+            GEO.build_sheave(self.vis, self.sheave)
+            GEO.build_wheel(self.vis, self.gov, "gov", GEO.GOV, GEO.GOV_R, 0.05, "z", 2, "gov")
+            for k in (-1, 1):   # governor flyweights ride on the sheave
+                self.vis.box(self.gov, "gov", (0.12, 0.04, 0.03), (GEO.GOV[0] + k * 0.07, GEO.GOV[1], GEO.GOV[2] + 0.04), "red")
+            GEO.build_wheel(self.vis, self.gov_pit, "gov_pit", GEO.GOV_PIT, GEO.GOV_R, 0.05, "z", 2, "gov_pit")
+            GEO.build_wheel(self.vis, self.defl, "defl", GEO.DEFL, GEO.DEFL_R, 0.16, "x", 2, "defl")
+            GEO.build_wheel(self.vis, self.pulley, "pulley", pp, 0.05, 0.05, "z", 2, "pulley")
             for i, r in enumerate(self.rollers):
                 p = r.GetPos()
-                GEO.build_wheel(self.vis, r, f"roller{i}", (p.x, p.y, p.z), GEO.ROLLER_R, 0.03, 1, f"roller{i}")
+                GEO.build_wheel(self.vis, r, f"roller{i}", (p.x, p.y, p.z), GEO.ROLLER_R, 0.03, "z", 1, f"roller{i}", "rubber")
             for name, sgn in (("shoe_a", 1), ("shoe_b", -1)):
                 b = self.bodies[name]; p = b.GetPos()
-                self.vis.box(b, name, (0.1, 0.06, 0.24), (p.x, p.y, p.z), "dark", name)
+                self.vis.box(b, name, (0.04, 0.22, 0.12), (p.x + sgn * 0.0, p.y, p.z), "rubber", name)
+                self.vis.box(b, name, (0.03, 0.24, 0.08), (p.x + sgn * 0.035, p.y, p.z), "paint")
             for fl, (b, _) in enumerate(self.ldoors):
                 p = b.GetPos()
-                self.vis.box(b, f"landing{fl}", (0.8, 2.2, 0.05), (0, p.y + 1.12, GEO.LANDING_Z), "landing", f"landing{fl}")
+                self.vis.box(b, f"landing{fl}", (0.84, 2.12, 0.04), (0, p.y + 1.08, GEO.LANDING_Z), "landing", f"landing{fl}")
+                self.vis.box(b, f"landing{fl}", (0.84, 0.1, 0.03), (0, p.y + 2.22, GEO.LANDING_Z), "steel")
 
     # ---------------- building blocks ----------------
     def _body(self, name, mass, pos, fixed=False, inertia=None):
@@ -179,7 +183,7 @@ class ElevatorPlant:
 
     # ---------------- rope geometry ----------------
     def _Lc(self, y): return max(GEO.SHEAVE[1] - (y + GEO.CAR_HITCH[1]), 1.0)
-    def _Lw(self, y): return max(GEO.SHEAVE[1] - (y + GEO.CW_H / 2), 1.0)
+    def _Lw(self, y): return max(GEO.SHEAVE[1] - (y + GEO.CW_HITCH[1]), 1.0)
     def _k(self, L): return self.EA / L
 
     # ---------------- state ----------------
@@ -210,7 +214,7 @@ class ElevatorPlant:
     @property
     def brake_gap(self):
         """Opening of each shoe from the drum, m (0 = touching)."""
-        return [sgn * (b.GetPos().y - y_rest) for b, sgn, y_rest, _ in self.shoes]
+        return [sgn * (b.GetPos().x - x_rest) for b, sgn, x_rest, _ in self.shoes]
 
     def floor_at(self):
         """Floor whose sill is within the door zone, or None."""
@@ -243,15 +247,14 @@ class ElevatorPlant:
     def _brake(self):
         """Shoe dynamics; returns the drum torque at the rotor (rotor axis)."""
         N = self.N
-        for b, sgn, y_rest, acc in self.shoes:
-            u = sgn * (b.GetPos().y - y_rest); du = sgn * b.GetPosDt().y
+        for b, sgn, x_rest, acc in self.shoes:
+            u = sgn * (b.GetPos().x - x_rest); du = sgn * b.GetPosDt().x
             F = (2500.0 if not self.brake_cmd else 0.0) - 1500.0 - 2e4 * u - 200 * du   # magnet vs. spring (opening direction)
             if u < 0:
                 F += -1e6 * u - 2000 * du                      # shoe pressed on the drum
             if u > 0.0012:
                 F += -1e6 * (u - 0.0012) - 2000 * du           # magnet stop
-            F += sgn * self.shoes[0][0].GetMass() * G          # cancel gravity along the slide: shoes act sideways in reality
-            b.EmptyAccumulator(acc); b.AccumulateForce(acc, V(0, sgn * F, 0), b.GetPos(), False)
+            b.EmptyAccumulator(acc); b.AccumulateForce(acc, V(sgn * F, 0, 0), b.GetPos(), False)
         engaged = all(g < 1e-4 for g in self.brake_gap)
         if engaged and not self.brake_on:
             self.brake_angle = self.sheave_angle
@@ -310,8 +313,8 @@ class ElevatorPlant:
         Fb, Fd, Rp = self._door_forces()
         self.car.EmptyAccumulator(self.acc_car); self.car.AccumulateForce(self.acc_car, V(0, Fc, 0), self.car.GetPos(), False)
         self.cw.EmptyAccumulator(self.acc_cw); self.cw.AccumulateForce(self.acc_cw, V(0, Fw, 0), self.cw.GetPos(), False)
-        self.sheave.EmptyAccumulator(self.acc_sh); self.sheave.AccumulateTorque(self.acc_sh, V(0, 0, -tau_s), False)
-        self.rotor.EmptyAccumulator(self.acc_rot); self.rotor.AccumulateTorque(self.acc_rot, V(tau_r, 0, 0), False)
+        self.sheave.EmptyAccumulator(self.acc_sh); self.sheave.AccumulateTorque(self.acc_sh, V(-tau_s, 0, 0), False)
+        self.rotor.EmptyAccumulator(self.acc_rot); self.rotor.AccumulateTorque(self.acc_rot, V(0, 0, tau_r), False)
         self.door.EmptyAccumulator(self.acc_door); self.door.AccumulateForce(self.acc_door, V(Fd, 0, 0), self.door.GetPos(), False)
         self.pulley.EmptyAccumulator(self.acc_pul); self.pulley.AccumulateTorque(self.acc_pul, V(0, 0, -Fb * Rp), False)
         self.hoist_fn.SetSetpoint(0.0, self.sys.GetChTime())
