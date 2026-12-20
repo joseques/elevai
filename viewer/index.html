@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulador de puerta de ascensor</title>
+<title>Simulador de ascensor con kit</title>
 <meta name="claude:search" content="Visor 3D de un ascensor completo simulado con Project Chrono: máquina de tracción, cables, cabina, contrapeso, freno y la puerta SIDOOR AT40 montada en la cabina, con un kit externo que mide corriente, vibración y señales del controlador. Se elige un escenario sano o con falla y se ve el viaje y la puerta en tiempo real junto a sus curvas. Una segunda vista muestra las corridas y qué tan bien detecta cada sensor cada falla. Parecido a un gemelo digital o un panel de mantenimiento predictivo.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -26,7 +26,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{ou
 .view{display:none}.view.on{display:block}
 #live{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;padding:0 max(3vw,16px) 20px}
 @media(max-width:860px){#live{grid-template-columns:minmax(0,1fr)}}
-#stage{position:relative;height:clamp(380px,62vh,680px);border-radius:14px;overflow:hidden;background:#101215}
+#stage{position:relative;height:clamp(420px,68vh,760px);border-radius:14px;overflow:hidden;background:#d3d7dc}
 #stage canvas{display:block;width:100%;height:100%}
 #labels{position:absolute;inset:0;pointer-events:none}
 #labels span{position:absolute;transform:translate(-50%,-120%);font:600 13px/1.2 Inter,sans-serif;color:#f4f2ee;background:rgba(16,18,21,.72);padding:3px 7px;border-radius:6px;white-space:nowrap}
@@ -85,7 +85,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
 <header>
   <div>
     <h1>Ascensor completo, simulado en Chrono</h1>
-    <p>Máquina de tracción, cables elásticos, cabina, contrapeso y freno, con la puerta SIDOOR AT40 montada en la cabina (controlador y motor M3 a las medidas de sus datasheets). El kit externo (amarillo) solo escucha: una base madre en la sala de máquinas, cableada al controlador, y módulos inalámbricos en la cabina, el contrapeso y el foso.</p>
+    <p>Un solo modelo de Project Chrono: máquina de tracción con reductor, freno de zapatas, cables elásticos, limitador de velocidad, cabina, contrapeso y la puerta SIDOOR AT40 montada en la cabina (controlador y motor M3 a las medidas de sus datasheets). El kit externo (amarillo) solo escucha: una base madre en la sala de máquinas, cableada al controlador, y módulos inalámbricos en la cabina, el contrapeso y el foso.</p>
   </div>
   <nav><a href="#vivo" id="t-vivo">En vivo</a><a href="#corridas" id="t-corridas">Corridas</a></nav>
 </header>
@@ -95,7 +95,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
   <div id="live">
     <div id="stage"><canvas id="gl"></canvas><div id="labels"></div>
       <div id="hud"><b id="h-floor">Piso 0</b><b id="h-state">Detenido</b><b id="h-time">0,0 s</b></div>
-      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="pit" aria-pressed="false">Foso</button><button data-cam="shaft" aria-pressed="false">Edificio</button></div>
+      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="door" aria-pressed="false">Puerta</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="pit" aria-pressed="false">Foso</button><button data-cam="shaft" aria-pressed="false">Edificio</button></div>
     </div>
     <aside>
       <div>
@@ -107,7 +107,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <button class="pri" id="play">Pausa</button>
         <select id="spd" aria-label="Velocidad"><option value="1">Tiempo real</option><option value="0.25">Lento ×0,25</option><option value="3">Rápido ×3</option></select>
       </div>
-      <div><label for="xr">Rayos X sobre el edificio</label><input type="range" id="xr" min="0" max="100" value="50"></div>
+      <div><label for="xr">Rayos X sobre el edificio</label><input type="range" id="xr" min="0" max="100" value="65"></div>
       <div class="row"><select id="cut" aria-label="Corte"><option value="none">Sin corte</option><option value="z" selected>Corte frontal</option><option value="x">Corte lateral</option><option value="y">Corte horizontal</option></select></div>
       <div><label for="cutpos">Posición del corte</label><input type="range" id="cutpos" min="0" max="1000" value="180"></div>
       <div><label for="scrub">Momento del viaje</label><input type="range" id="scrub" min="0" max="1000" value="0"></div>
@@ -118,6 +118,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <div><small>Corriente motor de puerta</small><strong id="r-id">0,00 A</strong></div>
         <div><small>Cables lado cabina</small><strong id="r-tc">0 N</strong></div>
         <div><small>Apertura de puerta</small><strong id="r-x">0 mm</strong></div>
+        <div><small>Giro del motor</small><strong id="r-rpm">0 rpm</strong></div>
+        <div><small>Zapatas de freno</small><strong id="r-bg">cerrado</strong></div>
       </div>
       <div>
         <span class="lab">Kit: base madre y módulos</span>
@@ -134,7 +136,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <span class="lab">Cables del controlador que lee el módulo controlador</span>
         <div class="wires" id="wires"></div>
       </div>
-      <p class="note">Reproduce un viaje del piso 0 al 3 con dos pasajeros, y el ciclo de puerta al llegar, tal como lo calculó Chrono (100 muestras por segundo). Arrastrá para girar, rueda para acercar.</p>
+      <p class="note">Reproduce un viaje del piso 0 al 3 con dos pasajeros y el ciclo de puerta al llegar. Cada pieza que se mueve es un cuerpo de Chrono y se dibuja con la posición y el giro que calculó Chrono, 100 veces por segundo: cabina, contrapeso, polea, rotor y tambor, zapatas, limitador, polea de desvío, puerta, polea de correa, rodillos y puertas de piso. Los cables se dibujan entre los puntos donde se enganchan. Arrastrá para girar, rueda para acercar.</p>
     </aside>
     <div id="charts">
       <div class="legend"><span><i style="background:var(--cur)"></i>Corriente de tracción</span><span><i style="background:var(--door)"></i>Corriente de puerta</span><span><i style="background:#8b8f96"></i>Mismo viaje, ascensor sano</span><span><i style="background:var(--vib)"></i>Vibración cabina y puerta</span></div>
@@ -173,7 +175,7 @@ const HOIST_F = ['guide_wear','brake_drag','motor_bearing','rope_wear'], DOOR_F 
 const GROUP_ES = {signals:'Solo señales', current:'Solo corriente', vibration:'Solo vibración', fused:'Combinado'};
 const SEV_ES = {'0.15':'Temprana', '0.3':'Media', '0.6':'Avanzada'};
 // row layout from trips.json
-const C = {t:0, y:1, v:2, x:3, ih:4, id:5, ac:6, ad:7, tc:8, tw:9, w:10};
+const C = {t:0, y:1, v:2, x:3, ih:4, id:5, ac:6, ad:7, tc:8, tw:9, bg:10, w:11};
 
 let D, R, sc = 0, t = 0, playing = true, speed = 1, last = performance.now(), camMode = 'car';
 
@@ -184,200 +186,137 @@ function route(){
 }
 addEventListener('hashchange', route);
 
-/* ---------- 3D ---------- */
+/* ---------- 3D: every body is drawn where Chrono put it; this page does no physics of its own ---------- */
 const canvas = $('gl');
 let renderer = null;
-try { renderer = new THREE.WebGLRenderer({canvas, antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); }
-catch (e) { const n = document.createElement('p'); n.className = 'note'; n.style.cssText = 'position:absolute;inset:auto 16px 50% 16px;color:#f4f2ee;text-align:center'; n.textContent = 'Este navegador no pudo abrir la vista 3D (WebGL). Las curvas y las lecturas siguen funcionando.'; $('stage').appendChild(n); }
+try {
+  renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.localClippingEnabled = true;
+} catch (e) { const n = document.createElement('p'); n.className = 'note'; n.style.cssText = 'position:absolute;inset:auto 16px 50% 16px;color:#16181b;text-align:center'; n.textContent = 'Este navegador no pudo abrir la vista 3D (WebGL). Las curvas y las lecturas siguen funcionando.'; $('stage').appendChild(n); }
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x101215);
-scene.fog = new THREE.Fog(0x101215, 30, 90);
-const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 120);
-const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 70; ctl.minDistance = 1.2;
-scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2622, 0.75));
-const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(5, 30, 9); scene.add(sun);
+scene.background = new THREE.Color(0xd3d7dc);
+const cam = new THREE.PerspectiveCamera(40, 1, 0.03, 150);
+const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 80; ctl.minDistance = 0.6;
+const V3 = (a, b, c) => new THREE.Vector3(a, b, c);
+let G, BODY = {}, TAG = {}, STRUCT = [], ropes = {}, MATS = {};
 
-const M = (c, o={}) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.65, metalness:.15}, o));
-const mat = {
-  wall:M(0x8d8a84,{roughness:.95}), glass:M(0xa9b3bd,{roughness:.9,transparent:true,opacity:.16,depthWrite:false}), slab:M(0x6f6c67,{roughness:.95}),
-  steel:M(0xb9bec4,{metalness:.6,roughness:.35}), door:M(0xc9ccd0,{metalness:.55,roughness:.3}), landing:M(0x9aa3ad,{metalness:.5,roughness:.4}),
-  dark:M(0x2b2e33), car:M(0xd8d3c9), kit:M(0xf5c400,{roughness:.45}), belt:M(0x1d1f22,{roughness:.8}), rail:M(0x55595f,{metalness:.7,roughness:.3}),
-  cw:M(0x4a4f57,{roughness:.7}), motor:M(0x2f5d8a,{roughness:.5}), bad:M(0xe5484d,{emissive:0x5a0b0d,roughness:.5})
-};
-const box = (w,h,d,m,x=0,y=0,z=0,parent=scene) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m); o.position.set(x,y,z); parent.add(o); return o; };
-const cyl = (r,h,m,x,y,z,parent=scene,axis='z') => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,28), m); if(axis==='z') o.rotation.x = Math.PI/2; if(axis==='x') o.rotation.z = Math.PI/2; o.position.set(x,y,z); parent.add(o); return o; };
+const MAT_OPTS = {steel:{metalness:.75, roughness:.3}, rail:{metalness:.7, roughness:.35}, door:{metalness:.6, roughness:.28}, landing:{metalness:.55, roughness:.35},
+  motor:{metalness:.3, roughness:.45}, at40:{roughness:.45}, kit:{roughness:.4, emissive:0x3a2e00}, light:{emissive:0xfff2b0, emissiveIntensity:.9},
+  dark:{roughness:.55, metalness:.25}, cw:{roughness:.7, metalness:.3}, car:{roughness:.6}, stripe:{roughness:.5}, belt:{roughness:.85}};
+const badMat = new THREE.MeshStandardMaterial({color:0xe5484d, emissive:0x6a0b0d, roughness:.5});
 
-const FH = 3.2, FLOORS = 6, W = 0.8, TOP = FLOORS*FH + 1.5, SHEAVE_R = 0.3;
-const SHEAVE_X = 1.25, CW_X = 2.5, CAR_ROPE_X = 0.4, PIT = -1.6, MR = TOP + 0.4;
-/* fixed structure: its materials are the ones X-ray and slice act on */
-const S = {
-  concrete:M(0x9a968f,{roughness:.95}), slab:M(0x77736d,{roughness:.95}), block:M(0xb5a58f,{roughness:.95}),
-  earth:M(0x6b4e37,{roughness:1}), corridor:M(0xcfc6b4,{roughness:.9}), frame:M(0x8a9097,{metalness:.4,roughness:.5}),
-  vent:M(0x3a3f46,{roughness:.6}), light:M(0xfff2b0,{emissive:0x8a7a30})
-};
-const STRUCT = Object.values(S);
-const sbox = (w,h,d,m,x,y,z) => box(w,h,d,m,x,y,z);
-// hoistway shell: back, left, right walls from pit floor to machine room slab
-const HX0 = -1.45, HX1 = 3.15, HZ0 = -1.4, HZ1 = 1.05;
-sbox(HX1-HX0+0.4, MR-PIT+0.2, 0.2, S.concrete, (HX0+HX1)/2, (MR+PIT)/2, HZ0-0.1);
-sbox(0.2, MR-PIT+0.2, HZ1-HZ0, S.concrete, HX0-0.1, (MR+PIT)/2, (HZ0+HZ1)/2);
-sbox(0.2, MR-PIT+0.2, HZ1-HZ0, S.concrete, HX1+0.1, (MR+PIT)/2, (HZ0+HZ1)/2);
-// pit: floor, earth around, buffers, ladder, light
-sbox(HX1-HX0, 0.2, HZ1-HZ0, S.concrete, (HX0+HX1)/2, PIT-0.1, (HZ0+HZ1)/2);
-sbox(14, 2.0, 9, S.earth, 1.0, PIT-1.2, 1.0);
-const bufCar = cyl(0.09, 0.6, mat.steel, CAR_ROPE_X, PIT+0.3, -0.1, scene, 'y');
-const bufCw = cyl(0.07, 0.45, mat.steel, CW_X, PIT+0.22, -0.9, scene, 'y');
-for (let k = 0; k < 5; k++) box(0.4, 0.03, 0.03, mat.rail, HX0+0.35, PIT+0.3+k*0.3, 0.6);
-box(0.03, 1.6, 0.03, mat.rail, HX0+0.15, PIT+0.8, 0.6); box(0.03, 1.6, 0.03, mat.rail, HX0+0.55, PIT+0.8, 0.6);
-const pitLight = sbox(0.2, 0.08, 0.06, S.light, HX1-0.2, PIT+1.3, HZ0+0.05);
-// building floors: slabs that span the slice, corridor floors, front wall with the landing opening, back rooms
-const landings = [];
-for (let f = 0; f <= FLOORS; f++) {
-  const y = f*FH;
-  // slab with the hoistway hole: four pieces around it
-  sbox(4.0, 0.25, 11, S.slab, HX0-2.2, y-0.12, 1.0); sbox(3.0, 0.25, 11, S.slab, HX1+1.7, y-0.12, 1.0);
-  sbox(HX1-HX0+0.4, 0.25, 5.0, S.corridor, (HX0+HX1)/2, y-0.12, HZ1+2.6);
-  sbox(HX1-HX0+0.4, 0.25, 2.0, S.slab, (HX0+HX1)/2, y-0.12, HZ0-1.2);
-  if (f === FLOORS) continue;
-  // front (landing) wall with the door opening x in [-0.4, 0.4]
-  sbox(HX0+0.4-(-1.65), 2.3, 0.18, S.block, (HX0-0.2-0.4)/2-0.1, y+1.15, HZ1);
-  sbox(HX1+0.2-0.4, 2.3, 0.18, S.block, (0.4+HX1+0.2)/2, y+1.15, HZ1);
-  sbox(HX1-HX0+0.4, FH-2.3, 0.18, S.block, (HX0+HX1)/2, y+2.3+(FH-2.3)/2, HZ1);
-  sbox(0.06, 2.25, 0.08, S.frame, -0.43, y+1.12, HZ1+0.1); sbox(0.06, 2.25, 0.08, S.frame, 0.43, y+1.12, HZ1+0.1); sbox(0.92, 0.06, 0.08, S.frame, 0, y+2.27, HZ1+0.1);
-  // corridor side walls and a back wall with an apartment door, so each floor reads as a building
-  sbox(0.15, FH-0.25, 5.0, S.block, HX0-3.0, y+FH/2-0.12, HZ1+2.6); sbox(0.15, FH-0.25, 5.0, S.block, HX1+2.5, y+FH/2-0.12, HZ1+2.6);
-  sbox(0.9, 2.1, 0.06, S.frame, HX1+1.6, y+1.05, HZ1+0.05);
-  // hall call button
-  box(0.08, 0.14, 0.03, mat.steel, 0.65, y+1.1, HZ1+0.1);
-  const sill = box(1.7, 0.04, 0.12, mat.rail, 0.4, y+0.02, 0.92);
-  const panel = box(W, 2.2, 0.05, mat.landing, 0, y+1.12, 0.9);
-  const closer = box(0.08, 0.22, 0.08, mat.dark, -0.75, y+2.0, 0.95);
-  landings.push({panel, sill, closer, y});
+function buildScene(S){
+  G = S.geo;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 0.85));
+  const sun = new THREE.DirectionalLight(0xfff4e5, 1.5); sun.position.set(9, G.MR + 14, 16); sun.target.position.set(0.8, G.TOP/2, 0);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, {left:-9, right:9, top:16, bottom:-16, near:1, far:80}); sun.shadow.bias = -0.0004;
+  scene.add(sun, sun.target);
+  const fill = new THREE.DirectionalLight(0xdfe8ff, 0.45); fill.position.set(-12, 8, -6); scene.add(fill);
+  const mrLight = new THREE.PointLight(0xfff0d0, 0.9, 9); mrLight.position.set(1.0, G.MR + 2.4, 0); scene.add(mrLight);
+  const pitLight = new THREE.PointLight(0xfff0d0, 0.7, 6); pitLight.position.set(G.HX1 - 0.4, G.PIT + 1.3, G.HZ0 + 0.4); scene.add(pitLight);
+  for (const [k, hex] of Object.entries(S.colors)) {
+    MATS[k] = new THREE.MeshStandardMaterial(Object.assign({color:new THREE.Color(hex).convertSRGBToLinear(), roughness:.8, metalness:.05}, MAT_OPTS[k] || {}));
+    if (S.struct.includes(k)) STRUCT.push(MATS[k]);
+  }
+  for (const [name, b] of Object.entries(S.bodies)) {
+    const g = new THREE.Group(); g.position.set(...b.start); scene.add(g); BODY[name] = g;
+    for (const s of b.shapes) {
+      let geo;
+      if (s.t === 'box') geo = new THREE.BoxGeometry(...s.s);
+      else { geo = new THREE.CylinderGeometry(s.r, s.r, s.h, 36); if (s.a === 'z') geo.rotateX(Math.PI/2); if (s.a === 'x') geo.rotateZ(Math.PI/2); }
+      const m = new THREE.Mesh(geo, MATS[s.c]); m.position.set(...s.p);
+      if (s.q) m.quaternion.set(s.q[1], s.q[2], s.q[3], s.q[0]);
+      const st = S.struct.includes(s.c);
+      m.castShadow = !st; m.receiveShadow = true;
+      m.userData.base = MATS[s.c];
+      g.add(m);
+      if (s.tag) TAG[s.tag] = m;
+    }
+  }
+  // car interior light rides with the car
+  const carLight = new THREE.PointLight(0xfff6e8, 0.6, 3.5); carLight.position.set(0.4, 2.1, -0.1); BODY.car.add(carLight);
+  // ropes: 4 hoist ropes, governor rope, travel cable (tubes rebuilt each frame from the bodies' poses)
+  const ropeMat = new THREE.MeshStandardMaterial({color:0x2a2c30, metalness:.6, roughness:.4});
+  ropes.hoist = [-0.045, -0.015, 0.015, 0.045].map(dz => ({dz, m: new THREE.Mesh(new THREE.BufferGeometry(), ropeMat)}));
+  ropes.gov = {m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color:0x8a6d1f, metalness:.5, roughness:.45}))};
+  ropes.travel = {m: new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color:0x222428, roughness:.7}))};
+  [...ropes.hoist, ropes.gov, ropes.travel].forEach(r => { r.m.castShadow = true; scene.add(r.m); });
+  ropes.mat = ropeMat;
 }
-// guide rails for car and counterweight, with brackets every floor
-box(0.06, TOP-PIT, 0.06, mat.rail, -1.2, (TOP+PIT)/2, -0.1); box(0.06, TOP-PIT, 0.06, mat.rail, 2.0, (TOP+PIT)/2, -0.1);
-box(0.05, TOP-PIT, 0.05, mat.rail, CW_X-0.3, (TOP+PIT)/2, -0.9); box(0.05, TOP-PIT, 0.05, mat.rail, CW_X+0.3, (TOP+PIT)/2, -0.9);
-for (let f = 0; f <= FLOORS; f++) { box(0.25, 0.05, 0.05, mat.rail, -1.32, f*FH+1.6, -0.1); box(0.9, 0.05, 0.05, mat.rail, CW_X, f*FH+1.6, -1.25); }
-// smoke vent at the top of the hoistway
-sbox(0.6, 0.05, 0.6, S.vent, -0.6, MR-0.02, -0.6);
-// machine room: slab, walls, roof, door, vent, light
-sbox(HX1-HX0+2.4, 0.3, HZ1-HZ0+2.4, S.slab, (HX0+HX1)/2, MR, (HZ0+HZ1)/2);
-const MRH = 2.6;
-sbox(HX1-HX0+2.4, MRH, 0.2, S.concrete, (HX0+HX1)/2, MR+MRH/2, HZ0-1.3);
-sbox(0.2, MRH, HZ1-HZ0+2.4, S.concrete, HX0-1.3, MR+MRH/2, (HZ0+HZ1)/2);
-sbox(0.2, MRH, HZ1-HZ0+2.4, S.concrete, HX1+1.3, MR+MRH/2, (HZ0+HZ1)/2);
-sbox(HX1-HX0+2.4, MRH, 0.2, S.concrete, (HX0+HX1)/2, MR+MRH/2, HZ1+1.3);
-sbox(HX1-HX0+2.4, 0.25, HZ1-HZ0+2.4, S.slab, (HX0+HX1)/2, MR+MRH+0.1, (HZ0+HZ1)/2);
-sbox(0.9, 2.0, 0.06, S.frame, HX1, MR+1.15, HZ1+1.18);
-sbox(0.7, 0.35, 0.06, S.vent, HX0+0.3, MR+2.0, HZ0-1.18);
-sbox(0.5, 0.05, 0.12, S.light, 1.0, MR+MRH-0.05, 0);
-// rope holes in the slab
-box(0.25, 0.31, 0.12, mat.dark, CAR_ROPE_X+0.25, MR, -0.4); box(0.25, 0.31, 0.12, mat.dark, CW_X-0.1, MR, -0.65);
-/* machine: rotating parts are groups so their turn is visible (spokes, stripes) */
-const rotor = (r, len, m, x, y, z, axis, spokes) => {
-  const g = new THREE.Group(); g.position.set(x, y, z); scene.add(g);
-  if (axis === 'x') g.rotation.z = Math.PI/2;           // local Y -> world X
-  if (axis === 'z') g.rotation.x = Math.PI/2;           // local Y -> world Z
-  const spin = new THREE.Group(); g.add(spin);
-  spin.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 32), m));
-  for (let k = 0; k < spokes; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(r*1.7, len*1.04, r*0.14), M(0xf4f2ee)); s.rotation.y = k*Math.PI/spokes; spin.add(s); }
-  return {g, spin, set: a => spin.rotation.y = a};
-};
-const MY = MR + 0.15;
-const sheave = rotor(SHEAVE_R, 0.16, mat.steel, SHEAVE_X, MY+0.85, -0.4, 'z', 3);
-const gearbox = box(0.55, 0.55, 0.45, mat.dark, SHEAVE_X, MY+0.55, -0.95);
-box(0.2, 0.2, 0.5, mat.steel, SHEAVE_X, MY+0.85, -0.65);                    // output shaft to sheave
-const brake = rotor(0.16, 0.12, mat.steel, SHEAVE_X+0.4, MY+0.55, -0.95, 'x', 2);
-const motorR = rotor(0.2, 0.55, mat.motor, SHEAVE_X+0.8, MY+0.55, -0.95, 'x', 0);
-const fan = rotor(0.14, 0.03, mat.dark, SHEAVE_X+1.09, MY+0.55, -0.95, 'x', 3);
-const motor = motorR.spin.children[0];
-const shoeA = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.4, MY+0.74, -0.95);
-const shoeB = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.4, MY+0.36, -0.95);
-box(1.5, 0.12, 0.6, mat.rail, SHEAVE_X+0.45, MY+0.2, -0.95);                // bedplate
-const hoistClamp = cyl(0.05, 0.07, mat.kit, SHEAVE_X+1.35, MY+0.35, -0.95, scene, 'x');
-box(0.5, 0.06, 0.06, mat.dark, SHEAVE_X+1.3, MY+0.35, -0.95);
-box(0.7, 1.4, 0.35, mat.dark, -0.7, MR+0.85, HZ0-0.95);                     // controller cabinet
-const tapBox = box(0.2, 0.14, 0.06, mat.kit, -0.7, MR+0.75, HZ0-0.75);
-box(0.3, 0.4, 0.15, mat.dark, -1.6, MR+1.2, HZ0-1.1);                       // main switch
-// overspeed governor: sheave in the machine room, tension pulley in the pit, rope loop tied to the car
-const GOV_X = -1.0;
-const gov = rotor(0.15, 0.05, mat.steel, GOV_X, MR+0.5, 0.3, 'z', 2);
-box(0.12, 0.3, 0.12, mat.dark, GOV_X, MR+0.3, 0.3);
-const govPit = rotor(0.15, 0.05, mat.steel, GOV_X, PIT+0.5, 0.3, 'z', 2);
-const govRope = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0x8a6d1f})); scene.add(govRope);
-const defl = rotor(0.15, 0.08, mat.steel, CW_X - 0.15, MR - 0.35, -0.65, 'z', 2);
-// counterweight
-const cw = box(0.5, 1.6, 0.22, mat.cw, CW_X, 0, -0.9);
-// car
-const car = new THREE.Group(); scene.add(car);
-box(2.6, 0.12, 1.9, mat.car, 0.4, 0.0, -0.1, car); box(2.6, 0.08, 1.9, mat.car, 0.4, 2.36, -0.1, car);
-box(0.06, 2.3, 1.9, mat.car, -0.87, 1.18, -0.1, car); box(0.06, 2.3, 1.9, mat.car, 1.67, 1.18, -0.1, car);
-box(2.6, 2.3, 0.06, mat.car, 0.4, 1.18, -1.02, car);
-box(0.45, 2.3, 0.06, mat.car, -0.62, 1.18, 0.82, car); box(1.3, 2.3, 0.06, mat.car, 1.05, 1.18, 0.82, car);
-box(2.9, 0.1, 0.12, mat.dark, 0.4, 2.62, -0.1, car);
-const guides = [box(0.1, 0.14, 0.1, mat.dark, -1.12, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, -1.12, -0.1, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, -0.1, -0.1, car)];
-box(2.0, 0.22, 0.1, mat.dark, 0.6, 2.52, 0.78, car);
-box(1.9, 0.03, 0.06, mat.rail, 0.6, 2.4, 0.83, car);
-// Siemens SIDOOR parts at their data-sheet sizes: M3 L motor (236 mm long, Ø63, gear 85 x 98 mm) and AT40 relay (320 x 60 x 80 mm)
-const m3 = new THREE.Group(); car.add(m3); m3.position.set(1.45, 2.70, 0.80);
-cyl(0.0315, 0.151, mat.motor, -0.0755-0.0425, 0, 0, m3, 'x');
-box(0.085, 0.098, 0.085, mat.dark, 0, 0, 0, m3);
-cyl(0.012, 0.03, mat.steel, 0, -0.03, 0.055, m3);
-const at40 = box(0.32, 0.06, 0.08, M(0x3c8dbc,{roughness:.5}), 0.75, 2.69, 0.70, car);
-const dclamp = cyl(0.025, 0.04, mat.kit, 1.2, 2.70, 0.80, car, 'x');
-const pulleys = [cyl(0.05, 0.05, mat.steel, 1.45, 2.52, 0.86, car), cyl(0.05, 0.05, mat.steel, -0.25, 2.52, 0.86, car)];
-const belts = [box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.57, 0.88, car), box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.47, 0.88, car)];
-const govArm = box(0.3, 0.04, 0.04, mat.rail, GOV_X, 1.2, 0.3, car);
-const door = new THREE.Group(); car.add(door);
-box(W, 2.2, 0.05, mat.door, 0, 1.18, 0.86, door);
-const hanger = box(W, 0.1, 0.04, mat.steel, 0, 2.33, 0.86, door);
-const rollers = [cyl(0.025, 0.03, mat.dark, -0.28, 2.42, 0.86, door), cyl(0.025, 0.03, mat.dark, 0.28, 2.42, 0.86, door)];
-const daccel = box(0.05, 0.03, 0.05, mat.kit, 0.15, 2.36, 0.9, door);
-const kitBox = box(0.32, 0.14, 0.22, mat.kit, 0.1, 2.75, 0.1, car);
-const caccel = box(0.06, 0.04, 0.06, mat.kit, -0.4, 2.7, 0.1, car);
-/* kit: one base unit in the machine room (wired to the controller tap and the hoist clamp),
-   wireless modules elsewhere: car top (with the door clamp and both accelerometers wired to it), counterweight, pit */
-const hub = box(0.34, 0.24, 0.1, mat.kit, 0.1, MR+1.45, HZ0-1.12);
-const hubAnt = cyl(0.008, 0.22, mat.dark, 0.22, MR+1.68, HZ0-1.12, scene, 'y');
-const carAnt = cyl(0.006, 0.16, mat.dark, 0.22, 2.9, 0.1, car, 'y');
-const cwMod = box(0.14, 0.08, 0.05, mat.kit, 0, 0.84, 0.12, cw);
-const pitMod = box(0.2, 0.1, 0.14, mat.kit, 1.5, PIT+0.06, -0.9);
-cyl(0.006, 0.14, mat.dark, 1.55, PIT+0.18, -0.9, scene, 'y');
+
+/* rope routing: straight runs between the bodies' attachment points, arcs where they wrap a sheave */
+const arc = (c, r, a0, a1, z, n=14) => Array.from({length:n+1}, (_, k) => { const a = a0 + (a1 - a0) * k/n; return V3(c[0] + r*Math.cos(a), c[1] + r*Math.sin(a), z); });
+function tangentAngle(P, C, r, cw){ const dx = P[0]-C[0], dy = P[1]-C[1], d = Math.hypot(dx, dy), phi = Math.atan2(dy, dx), al = Math.acos(r/d); return cw ? phi - al : phi + al; }
+function tube(mesh, pts, rad){
+  const path = new THREE.CurvePath();
+  for (let i = 1; i < pts.length; i++) if (pts[i].distanceToSquared(pts[i-1]) > 1e-10) path.add(new THREE.LineCurve3(pts[i-1], pts[i]));
+  mesh.geometry.dispose(); mesh.geometry = new THREE.TubeGeometry(path, Math.min(400, 40 + pts.length*4), rad, 6, false);
+}
+function updateRopes(){
+  const car = BODY.car.position, cw = BODY.cw.position, Sv = G.SHEAVE, Dv = G.DEFL;
+  const dA = tangentAngle([Sv[0] + G.SHEAVE_R, Sv[1]], Dv, G.DEFL_R, true);
+  ropes.hoist.forEach(r => {
+    const zs = Sv[2] + r.dz, zd = Dv[2] + r.dz;
+    const pts = [V3(car.x + G.CAR_HITCH[0], car.y + G.CAR_HITCH[1], zs), ...arc(Sv, G.SHEAVE_R, Math.PI, 0, zs), ...arc(Dv, G.DEFL_R, dA, 0, zd, 6), V3(cw.x + G.CW_HITCH[0] + G.DEFL_R*0, cw.y + G.CW_HITCH[1], zd)];
+    pts[pts.length-1].x = Dv[0] + G.DEFL_R;
+    tube(r.m, pts, 0.005);
+  });
+  const arm = V3(car.x + G.GOV_ARM[0], car.y + G.GOV_ARM[1], G.GOV_ARM[2]);
+  tube(ropes.gov.m, [arm, ...arc(G.GOV, G.GOV_R, Math.PI, 0, G.GOV[2]), ...arc(G.GOV_PIT, G.GOV_R, 0, -Math.PI, G.GOV_PIT[2]), arm.clone()], 0.004);
+  // travel cable: inextensible, hangs in a U between the car underside and the hoistway mid-wall point
+  const yFix = (G.TOP + G.PIT)/2, yCar = car.y - 0.1, L = yFix + 0 - 2*(G.PIT + 0.35), yb = (yCar + yFix - L)/2, xc = -1.0, xf = -1.25, z = -1.15, rr = (xc - xf)/2;
+  tube(ropes.travel.m, [V3(xc, yCar, z), V3(xc, yb + Math.abs(rr), z), ...arc([(xc + xf)/2, yb + Math.abs(rr)], Math.abs(rr), 0, -Math.PI, z, 8), V3(xf, yFix, z)], 0.012);
+}
+
+/* kit links: solid = cable, dashed = radio to the base unit */
 const wireMat = new THREE.LineBasicMaterial({color:0xb38f00});
-const radioMat = new THREE.LineDashedMaterial({color:0xf5c400, dashSize:0.18, gapSize:0.12});
-const mkLine = m => { const l = new THREE.Line(new THREE.BufferGeometry(), m); scene.add(l); return l; };
-const KIT_WIRED = [[hub, tapBox], [hub, hoistClamp], [kitBox, dclamp], [kitBox, caccel], [kitBox, daccel]].map(([a, b]) => ({a, b, l: mkLine(wireMat)}));
-const KIT_RADIO = [kitBox, cwMod, pitMod].map(a => ({a, l: mkLine(radioMat)}));
-// ropes (updated every frame)
-const ropeMat = new THREE.LineBasicMaterial({color:0x1b1d20}), ropeBad = new THREE.LineBasicMaterial({color:0xe5484d});
-const ropes = [0,1,2].map(() => { const l = new THREE.Line(new THREE.BufferGeometry(), ropeMat); scene.add(l); return l; });
-const ropeMid = new THREE.Object3D(); scene.add(ropeMid);
-const travelCable = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xf5c400})); scene.add(travelCable);
+const radioMat = new THREE.LineDashedMaterial({color:0xd9a800, dashSize:0.18, gapSize:0.12});
+let KIT_WIRED = [], KIT_RADIO = [];
+function buildKitLinks(){
+  const mk = m => { const l = new THREE.Line(new THREE.BufferGeometry(), m); scene.add(l); return l; };
+  KIT_WIRED = [['kit_base','kit_tap'], ['kit_base','kit_clamp'], ['kit_car','kit_clamp_door'], ['kit_car','kit_acc_car'], ['kit_car','kit_acc_door']].filter(([a, b]) => TAG[a] && TAG[b]).map(([a, b]) => ({a:TAG[a], b:TAG[b], l:mk(wireMat)}));
+  KIT_RADIO = ['kit_car','kit_cw','kit_pit'].filter(a => TAG[a]).map(a => ({a:TAG[a], l:mk(radioMat)}));
+}
+function updateKitLinks(now){
+  const P = o => o.getWorldPosition(new THREE.Vector3());
+  KIT_WIRED.forEach(k => k.l.geometry.setFromPoints([P(k.a), P(k.b)]));
+  const H = P(TAG.kit_base_ant).add(V3(0, 0.1, 0));
+  KIT_RADIO.forEach(k => { k.l.geometry.setFromPoints([P(k.a), H]); k.l.computeLineDistances(); });
+  radioMat.dashOffset = -(now/1000) * 0.6;
+}
 
 const LABELS = [
-  ['Máquina de tracción', () => gearbox, '', 'motor'], ['Motor', () => motorR.g, '', 'motor'], ['Polea de tracción', () => sheave.g, ''], ['Limitador de velocidad', () => gov.g, ''], ['Amortiguadores', () => bufCar, ''], ['Luz de foso', () => pitLight, ''], ['SIDOOR AT40', () => at40, ''], ['Motor SIDOOR M3', () => m3, ''], ['Freno', () => shoeA, 'brake'], ['Pinza tracción (kit)', () => hoistClamp, 'k'],
-  ['Módulo controlador (kit)', () => tapBox, 'k'], ['Base madre (kit)', () => hubAnt, 'k'], ['Módulo contrapeso (kit)', () => cwMod, 'k'], ['Módulo foso (kit)', () => pitMod, 'k'], ['Contrapeso', () => cw, ''], ['Cables', () => ropeMid, 'ropes'],
-  ['Módulo cabina (kit)', () => kitBox, 'k'], ['Acelerómetro cabina (kit)', () => caccel, 'k'], ['Pinza puerta (kit)', () => dclamp, 'k'],
-  ['Acelerómetro puerta (kit)', () => daccel, 'k'], ['Guiadores', () => guides[1], 'guides'], ['Rodillos', () => rollers[1], 'rollers'],
-  ['Correa', () => belts[0], 'belt'], ['Colgador', () => hanger, 'hanger'], ['Umbral piso 3', () => landings[3].sill, 'sill'], ['Cerrador piso 3', () => landings[3].closer, 'closer']
+  ['Motor', 'motor', ''], ['Tambor de freno', 'drum', 'brake'], ['Zapata de freno', 'shoe_a', 'brake'], ['Polea de tracción', 'sheave', ''], ['Reductor', 'gearbox', ''],
+  ['Polea de desvío', 'defl', ''], ['Limitador de velocidad', 'gov', ''], ['Polea tensora del limitador', 'gov_pit', ''], ['Amortiguadores', 'buffer_car', ''],
+  ['Controlador', 'controller', ''], ['Contrapeso', 'cw', ''], ['SIDOOR AT40', 'at40', ''], ['Motor SIDOOR M3', 'm3', ''], ['Polea de correa', 'pulley', 'belt'],
+  ['Rodillos', 'roller1', 'rollers'], ['Colgador', 'hanger', 'hanger'], ['Guiadores', 'guide1', 'guides'], ['Umbral piso 3', 'sill3', 'sill'], ['Cerrador piso 3', 'closer3', 'closer'],
+  ['Base madre (kit)', 'kit_base_ant', 'k'], ['Módulo controlador (kit)', 'kit_tap', 'k'], ['Pinza tracción (kit)', 'kit_clamp', 'k'], ['Módulo cabina (kit)', 'kit_car', 'k'],
+  ['Acelerómetro cabina (kit)', 'kit_acc_car', 'k'], ['Pinza puerta (kit)', 'kit_clamp_door', 'k'], ['Acelerómetro puerta (kit)', 'kit_acc_door', 'k'],
+  ['Módulo contrapeso (kit)', 'kit_cw', 'k'], ['Módulo foso (kit)', 'kit_pit', 'k']
 ];
-const labelEls = LABELS.map(([txt]) => { const s = document.createElement('span'); s.textContent = txt; $('labels').appendChild(s); return s; });
-
+let labelEls = [];
+function buildLabels(){
+  labelEls = LABELS.map(([txt, tag, cls]) => { const s = document.createElement('span'); s.textContent = txt; if (cls === 'k') s.className = 'k'; $('labels').appendChild(s); return s; });
+}
+const BAD_TAGS = {guides:['guide0','guide1','guide2','guide3'], brake:['shoe_a','shoe_b','drum'], motor:['motor'], rollers:['roller0','roller1'], belt:['belt','pulley'], hanger:['hanger'], sill:['sill3'], closer:['closer3']};
 function setBad(key){
   const part = BAD[key];
-  const paint = (objs, on, base) => objs.forEach(o => o.material = on ? mat.bad : base);
-  paint(guides, part==='guides', mat.dark); paint([shoeA, shoeB], part==='brake', mat.dark); paint([motor], part==='motor', mat.motor);
-  ropes.forEach(r => r.material = part==='ropes' ? ropeBad : ropeMat);
-  paint(rollers, part==='rollers', mat.dark); paint(belts, part==='belt', mat.belt); paint([hanger], part==='hanger', mat.steel);
-  paint([landings[3].sill], part==='sill', mat.rail); paint([landings[3].closer], part==='closer', mat.dark);
-  LABELS.forEach(([,, k, k2], i) => { const bad = !!part && !!k && (k===part || k2===part); labelEls[i].className = k==='k' ? 'k' : (bad ? 'b' : ''); labelEls[i].hidden = !(k==='k' || k==='' || bad); });
+  for (const [p, tags] of Object.entries(BAD_TAGS)) tags.forEach(tg => { const m = TAG[tg]; if (m) m.material = p === part ? badMat : m.userData.base; });
+  ropes.hoist.forEach(r => r.m.material = part === 'ropes' ? badMat : ropes.mat);
+  LABELS.forEach(([, , cls], i) => labelEls[i].classList.toggle('b', !!part && cls === part));
 }
 
 const CAMS = {
-  car: y => ({pos:[4.6, y+2.8, 5.4], tgt:[0.5, y+1.4, 0.4]}),
-  machine: () => ({pos:[4.6, MR+2.3, 3.4], tgt:[1.0, MR+0.8, -0.8]}),
-  pit: () => ({pos:[4.2, PIT+2.2, 4.4], tgt:[0.8, PIT+0.5, -0.3]}),
-  shaft: () => ({pos:[16, TOP*0.5, 22], tgt:[0.8, TOP*0.45, 0]})
+  car: y => ({pos:[4.6, y + 2.6, 5.2], tgt:[0.4, y + 1.3, 0]}),
+  door: y => ({pos:[1.4, y + 1.9, 3.4], tgt:[0.3, y + 1.6, 0.8]}),
+  machine: () => ({pos:[5.2, G.MR + 3.4, 4.6], tgt:[1.2, G.MR + 0.8, -0.6]}),
+  pit: () => ({pos:[4.4, G.PIT + 2.6, 4.6], tgt:[0.8, G.PIT + 0.5, -0.3]}),
+  shaft: () => ({pos:[17, G.TOP/2 + 4, 22], tgt:[0.8, G.TOP/2, 0]})
 };
 function setCam(mode, y){
   camMode = mode; const c = CAMS[mode](y || 0);
@@ -385,14 +324,15 @@ function setCam(mode, y){
   document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === mode)));
 }
 
-/* X-ray and slice act only on the fixed structure (STRUCT materials), never on the equipment */
-const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
-const CUT = {z:[HZ1-0.2, HZ1+5.2, [0,0,-1]], x:[HX0-3.5, HX1+3.2, [-1,0,0]], y:[PIT-0.5, MR+3.0, [0,-1,0]]};
+/* X-ray and slice act only on the fixed structure, never on the equipment */
+const cutPlane = new THREE.Plane(V3(0, 0, -1), 0);
+let CUT;
 function applyView(){
+  if (!G) return;
+  CUT = CUT || {z:[G.HZ1 - 0.2, G.HZ1 + 5.2, [0,0,-1]], x:[G.HX0 - 3.5, G.HX1 + 3.2, [-1,0,0]], y:[G.PIT - 0.5, G.MR + 3.0, [0,-1,0]]};
   const v = +$('xr').value / 100, mode = $('cut').value, u = +$('cutpos').value / 1000;
-  if (renderer) renderer.localClippingEnabled = true;
   if (mode !== 'none') { const [a, b, n] = CUT[mode]; cutPlane.normal.set(...n); cutPlane.constant = a + (b - a) * u; }
-  STRUCT.forEach(m => { m.transparent = v > 0; m.opacity = 1 - 0.9 * v; m.depthWrite = v < 0.35; m.clippingPlanes = mode === 'none' ? [] : [cutPlane]; m.needsUpdate = true; });
+  STRUCT.forEach(m => { m.transparent = v > 0; m.opacity = 1 - 0.92 * v; m.depthWrite = v < 0.35; m.clippingPlanes = mode === 'none' ? [] : [cutPlane]; m.needsUpdate = true; });
   $('cutpos').disabled = mode === 'none';
 }
 function resize(){
@@ -405,59 +345,56 @@ function resize(){
 const ro = new ResizeObserver(resize); ro.observe($('stage'));
 
 /* ---------- playback ---------- */
-const row = (S, tt) => S.rows[Math.max(0, Math.min(S.rows.length-1, Math.round(tt * D.rate)))];
+const TR = {};
+const curTrip = () => TR[D.scenarios[sc].key];
+const idx = (S, tt) => Math.max(0, Math.min(S.rows.length - 1, Math.round(tt * D.rate)));
+const row = (S, tt) => S.rows[idx(S, tt)];
 const dur = S => S.rows[S.rows.length-1][0] + 1.5;
+const comp = (c, i) => typeof c === 'number' ? c : c[Math.min(i, c.length - 1)];
+function placeBodies(S, tt){
+  const f = tt * D.rate, i0 = Math.max(0, Math.min(S.rows.length - 1, Math.floor(f))), i1 = Math.min(S.rows.length - 1, i0 + 1), w = Math.min(1, Math.max(0, f - i0));
+  for (const [name, P] of Object.entries(S.poses)) {
+    const g = BODY[name]; if (!g) continue;
+    g.position.set(comp(P[0], i0)*(1-w) + comp(P[0], i1)*w, comp(P[1], i0)*(1-w) + comp(P[1], i1)*w, comp(P[2], i0)*(1-w) + comp(P[2], i1)*w);
+    const k = w < 0.5 ? i0 : i1;     // rotations: nearest Chrono frame (the rotor turns up to ~2 rad per frame)
+    g.quaternion.set(comp(P[4], k), comp(P[5], k), comp(P[6], k), comp(P[3], k)).normalize();
+  }
+}
+function rotorRpm(S, tt){
+  const P = S.poses.rotor; if (!P) return 0;
+  const i = idx(S, tt), j = Math.max(0, i - 1);
+  const q0 = new THREE.Quaternion(comp(P[4], j), comp(P[5], j), comp(P[6], j), comp(P[3], j)), q1 = new THREE.Quaternion(comp(P[4], i), comp(P[5], i), comp(P[6], i), comp(P[3], i));
+  return i === j ? 0 : q0.angleTo(q1) * D.rate * 60 / (2*Math.PI);
+}
 let lastCarY = 0;
 function frame(now){
   const dt = Math.min(0.1, (now - last)/1000); last = now;
-  const S = D.scenarios[sc];
+  const S = curTrip();
+  if (!S) { requestAnimationFrame(frame); return; }
   if (playing) { t += dt * speed; if (t > dur(S)) t = 0; }
   $('scrub').value = Math.round(t / dur(S) * 1000);
   const r = row(S, t), w = r.slice(C.w);
-  const y = r[C.y], x = r[C.x];
-  car.position.y = y;
-  const cwY = TOP - 3.0 - y - 0.8;
-  cw.position.y = cwY;
-  const a = y / SHEAVE_R; sheave.set(-a); brake.set(a*45); motorR.set(a*45); fan.set(a*45); gov.set(-y/0.15); govPit.set(-y/0.15); defl.set(a*2);
-  const lifted = !!w[D.wires.indexOf('brake_release')];
-  shoeA.position.y = MY + 0.74 + (lifted ? 0.04 : 0); shoeB.position.y = MY + 0.36 - (lifted ? 0.04 : 0);
-  door.position.x = x;
-  const fl = Math.round(y / FH), atFloor = Math.abs(y - fl*FH) < 0.05;
-  landings.forEach((L, i) => { const on = atFloor && i === fl; L.panel.position.x = on ? x : 0; L.closer.position.y = L.y + 2.0 + (on ? x*0.35 : 0); });
-  rollers.forEach(o => o.rotation.y = x / 0.025); pulleys.forEach(o => o.rotation.y = x / 0.05);
-  const V = (a,b,c) => new THREE.Vector3(a,b,c);
-  const SY = MY + 0.85, DY = MR - 0.35;
-  ropes[0].geometry.setFromPoints([V(CAR_ROPE_X, y+2.67, -0.1), V(SHEAVE_X - SHEAVE_R, SY, -0.4)]);
-  ropes[1].geometry.setFromPoints([V(SHEAVE_X + SHEAVE_R, SY, -0.4), V(CW_X - 0.3, DY, -0.65), ...Array.from({length:7}, (_, k) => { const q = Math.PI * (1 - k/6); return V(CW_X - 0.15 + 0.15*Math.cos(q), DY + 0.15*Math.sin(q), -0.65); }), V(CW_X, cwY+0.8, -0.9)]);
-  ropes[2].geometry.setFromPoints(Array.from({length:13}, (_, k) => { const q = Math.PI * k/12; return V(SHEAVE_X - SHEAVE_R*Math.cos(q), SY + SHEAVE_R*Math.sin(q), -0.4); }));
-  ropeMid.position.set((CAR_ROPE_X+SHEAVE_X)/2 - 0.3, (y+2.67+SY)/2, -0.25);
-  travelCable.geometry.setFromPoints(Array.from({length:17}, (_, k) => { const u = k/16; const yy0 = y - 0.1, yy1 = (TOP+PIT)/2, low = Math.min(yy0, yy1)/2 + PIT/2; const q = Math.PI*u; return V(-1.05 - 0.25*u, (1-u)*yy0 + u*yy1 - Math.sin(q)*(Math.min(yy0, yy1) - low), -1.0); }));
-  const ga = y + 1.2;   // governor rope is clamped to the car's safety gear lever
-  govRope.geometry.setFromPoints([V(GOV_X-0.15, MR+0.5, 0.3), V(GOV_X-0.15, ga, 0.3), V(GOV_X-0.15, PIT+0.5, 0.3), ...Array.from({length:7}, (_, k) => { const q = Math.PI + Math.PI*k/6; return V(GOV_X + 0.15*Math.cos(q), PIT+0.5 + 0.15*Math.sin(q), 0.3); }), V(GOV_X+0.15, MR+0.5, 0.3)]);
-  govArm.position.set(GOV_X - 0.03, ga - y, 0.3);
-  const P = o => o.getWorldPosition(new THREE.Vector3());
-  KIT_WIRED.forEach(k => k.l.geometry.setFromPoints([P(k.a), P(k.b)]));
-  const H = P(hubAnt).add(V(0, 0.1, 0));
-  KIT_RADIO.forEach(k => { k.l.geometry.setFromPoints([P(k.a), H]); k.l.computeLineDistances(); });
-  radioMat.dashOffset = -(now / 1000) * 0.6;
-  const sh = playing ? Math.min(r[C.ac], 3) * 0.002 : 0;
-  car.position.x = (Math.random()-0.5) * sh;
-  if (camMode === 'car') { const dy = y - lastCarY; cam.position.y += dy; ctl.target.y += dy; }
+  placeBodies(S, t);
+  updateRopes(); updateKitLinks(now);
+  const y = BODY.car.position.y, x = BODY.door.position.x;
+  if (camMode === 'car' || camMode === 'door') { const dy = y - lastCarY; cam.position.y += dy; ctl.target.y += dy; }
   lastCarY = y;
-  const moving = Math.abs(r[C.v]) > 0.01;
+  const fl = Math.round(y / D.geo.FH), atFloor = Math.abs(y - fl*D.geo.FH) < 0.05, moving = Math.abs(r[C.v]) > 0.01;
   $('h-floor').textContent = atFloor ? `Piso ${fl}` : `Entre pisos · ${fmt(y,1)} m`;
   $('h-state').textContent = moving ? (r[C.v] > 0 ? 'Subiendo' : 'Bajando') : (x > 0.02 ? 'Puerta abierta' : 'Detenido');
   $('h-time').textContent = `${fmt(Math.min(t, dur(S)-1.5),1)} s`;
   $('r-y').textContent = `${fmt(y)} m`; $('r-v').textContent = `${fmt(Math.abs(r[C.v]))} m/s`;
   $('r-ih').textContent = `${fmt(r[C.ih],1)} A`; $('r-id').textContent = `${fmt(r[C.id])} A`;
   $('r-tc').textContent = `${Math.round(r[C.tc]).toLocaleString('es-AR')} N`; $('r-x').textContent = `${Math.round(x*1000)} mm`;
+  $('r-rpm').textContent = `${Math.round(rotorRpm(S, t)).toLocaleString('es-AR')} rpm`;
+  $('r-bg').textContent = r[C.bg] > 0.1 ? `abierto · ${fmt(r[C.bg], 1)} mm` : 'cerrado';
   D.wires.forEach((k, i) => $('w-'+k).classList.toggle('on', !!w[i]));
   const rect = canvas.getBoundingClientRect(), placed = [];
   $('labels').hidden = !renderer;
-  LABELS.map(([, get], i) => {
-    if (labelEls[i].hidden) return null;
-    const p = get().getWorldPosition(new THREE.Vector3()).project(cam);
-    const vis = p.z < 1 && Math.abs(p.x) < 1.02 && Math.abs(p.y) < 1.02;
+  LABELS.map(([, tag], i) => {
+    const o = TAG[tag]; if (!o) { labelEls[i].style.display = 'none'; return null; }
+    const p = o.getWorldPosition(new THREE.Vector3()).project(cam);
+    const vis = p.z < 1 && Math.abs(p.x) < 1.02 && Math.abs(p.y) < 1.02 && o.getWorldPosition(new THREE.Vector3()).distanceTo(cam.position) < 9;
     labelEls[i].style.display = vis ? '' : 'none';
     return vis ? {el: labelEls[i], x: (p.x+1)/2*rect.width, y: (1-p.y)/2*rect.height, w: labelEls[i].offsetWidth || 120} : null;
   }).filter(Boolean).sort((a, b) => a.y - b.y).forEach(l => {
@@ -480,7 +417,7 @@ function drawChart(){
   const g = ch.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,wpx,hpx);
   const cs = getComputedStyle(document.body), mute = cs.getPropertyValue('--mute').trim() || '#888';
   const cur = cs.getPropertyValue('--cur').trim() || '#5aa2ff', dc = cs.getPropertyValue('--door').trim() || '#3fd1bd';
-  const S = D.scenarios[sc], H = D.scenarios[0];
+  const S = curTrip(), H = TR.healthy; if (!S || !H) return;
   const tmax = Math.max(dur(S), dur(H)) - 1.5;
   const L = 48, Rr = 10, gap = 14, lane = (hpx - 20 - 2*gap) / 3;
   const X = tt => L + (wpx-L-Rr) * tt / tmax;
@@ -543,21 +480,27 @@ function renderRuns(){
 }
 
 /* ---------- boot ---------- */
+async function load(key){
+  if (!TR[key]) { const f = D.scenarios.find(s => s.key === key).file; TR[key] = await fetch(f).then(r => r.json()); }
+  return TR[key];
+}
 async function boot(){
-  const [tr, rs] = await Promise.all([fetch('trips.json').then(r => r.json()), fetch('results.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
-  D = tr; R = rs && rs.table && rs.table['guide_wear@0.15'] ? rs : null;
+  const [sc0, rs] = await Promise.all([fetch('scene.json').then(r => r.json()), fetch('results.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
+  D = sc0; R = rs && rs.table && rs.table['guide_wear@0.15'] ? rs : null;
+  buildScene(D); buildKitLinks(); buildLabels();
+  await load('healthy');
   $('sc').innerHTML = D.scenarios.map((s, i) => `<option value="${i}">${esc(s.label)}${s.severity ? ' · avanzada' : ''}</option>`).join('');
   $('wires').innerHTML = D.wires.map(k => `<span><i id="w-${k}"></i>${esc(WIRE_ES[k] || k)}</span>`).join('');
-  const pick = i => { sc = i; t = 0; const k = D.scenarios[i].key; $('sc-note').textContent = NOTES[k] || ''; setBad(k); drawChart(); };
+  const pick = async i => { const k = D.scenarios[i].key; $('sc-note').textContent = 'Cargando…'; await load(k); sc = i; t = 0; $('sc-note').textContent = NOTES[k] || ''; setBad(k); drawChart(); };
   $('sc').addEventListener('change', e => pick(+e.target.value));
   $('play').addEventListener('click', () => { playing = !playing; $('play').textContent = playing ? 'Pausa' : 'Reproducir'; });
   $('spd').addEventListener('change', e => speed = +e.target.value);
-  $('scrub').addEventListener('input', e => { t = (+e.target.value/1000) * dur(D.scenarios[sc]); });
-  document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click', () => { const y = row(D.scenarios[sc], t)[C.y]; lastCarY = y; setCam(b.dataset.cam, y); }));
+  $('scrub').addEventListener('input', e => { if (curTrip()) t = (+e.target.value/1000) * dur(curTrip()); });
+  document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click', () => { const y = BODY.car.position.y; lastCarY = y; setCam(b.dataset.cam, y); }));
   ['xr','cut','cutpos'].forEach(id => $(id).addEventListener('input', applyView)); $('cut').addEventListener('change', applyView); applyView();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { speed = 0.25; $('spd').value = '0.25'; }
   $('wait').remove();
-  route(); pick(0); renderRuns(); setCam('car', 0); resize();
+  route(); await pick(0); renderRuns(); setCam('car', 0); resize();
   requestAnimationFrame(frame);
 }
 boot().catch(e => { const w = $('wait'); if (w) w.textContent = 'No se pudo cargar la simulación.'; console.error('boot: ' + (e && e.stack || e)); });

@@ -1,82 +1,185 @@
-"""The whole elevator in one Project Chrono system.
+"""The whole elevator in one Project Chrono system, with every visible moving part as a Chrono body.
 
-Bodies: car (vertical prismatic on its guide rails), counterweight (same), traction sheave
-(revolute, driven through the gearbox by the motor torque), and the SIDOOR door equipment
-mounted on the car (door panel on a prismatic joint relative to the car, belt pulley on a
-revolute joint driven by the door motor). Ropes are elastic: their stiffness is EA/L with
-the free length L changing as the car moves, so bounce changes floor by floor.
+Bodies and how they are joined:
+- car and counterweight: prismatic along y on their rails; elastic ropes (stiffness EA/L, L changes
+  with the position) pull them towards the traction sheave.
+- traction sheave: revolute; motor rotor (with the brake drum and fan): revolute on its own axis;
+  the worm gear between them is a rigid ChShaftsGear (ratio 1/N) with the efficiency loss applied
+  according to power flow.
+- brake: two shoe bodies on prismatic joints, closed by a spring, opened by the magnet; the drum is
+  held only while both shoes touch it.
+- governor sheave (machine room) and tension pulley (pit): revolute, turned by the governor rope
+  clamped to the car (rigid rope, ChShaftsGear between car travel and their rotation).
+- deflector sheave: revolute, turned by the counterweight rope the same way.
+- SIDOOR on the car: car door panel on a prismatic joint relative to the car, belt pulley on a
+  revolute joint driven by the M3 motor torque, two hanger rollers that roll on the door rail.
+- one landing door per floor on a prismatic joint, closed by its closer; the car door vane drags it
+  open (stiff coupling) only while the car is in that floor's door zone.
 
-Coordinates: y up (m), floor 0 sill at y=0. Positive sheave angle raises the car.
+Coordinates: elevsim.geometry. Positive sheave angle raises the car.
 """
 import math
 import pychrono as chrono
+from . import geometry as GEO
 
 G = 9.81
+V = chrono.ChVector3d
 
 
 class ElevatorPlant:
-    def __init__(self, hp, dp, rng, landings, faults=None, load_kg=0.0, start_floor=0, dt=1e-3):
+    def __init__(self, hp, dp, rng, landings, faults=None, load_kg=0.0, start_floor=0, dt=1e-3, visuals=True):
         self.hp, self.dp, self.rng, self.dt, self.landings = hp, dp, rng, dt, landings
         self.f = {**dict(guide_wear=0.0, brake_drag=0.0, motor_bearing=0.0, rope_k_mult=1.0,
                          friction_mult=1.0, flat_spot_amp=0.0, roughness_mult=1.0, belt_k_mult=1.0,
                          backlash=0.0, misalign=0.0), **(faults or {})}
         v = lambda k: hp[k].value
+        dpv = lambda k: dp[k].value
         self.R, self.N = v("sheave_radius"), v("gear_ratio")
-        self.FH, self.top = v("floor_height"), v("headroom_y")
-        self.m_car = v("car_mass") + load_kg            # car body itself
-        self.m_hung = self.m_car + dp["door_mass"].value + 1.0   # + door panel and pulley riding on it
+        self.FH = v("floor_height")
+        self.m_door_total = dpv("door_mass")
+        self.m_cdoor, self.m_ldoor = 0.55 * self.m_door_total, 0.45 * self.m_door_total
+        self.m_car = v("car_mass") + load_kg
+        self.m_hung = self.m_car + self.m_cdoor + 1.0 + 0.4          # + car door, pulley, rollers riding on it
         self.m_cw = v("cw_mass")
         self.var_fric = 1.0 + 0.06 * rng.standard_normal()
+        self.vis = GEO.Visuals() if visuals else None
+        self.bodies = {}
 
         s = self.sys = chrono.ChSystemNSC()
-        s.SetGravitationalAcceleration(chrono.ChVector3d(0, -G, 0))
-        ground = self.ground = chrono.ChBody(); ground.SetFixed(True); s.Add(ground)
-        vert = chrono.QuatFromAngleX(-math.pi / 2)   # prismatic axis (local Z) along global Y
+        s.SetGravitationalAcceleration(V(0, -G, 0))
+        s.SetSolverType(chrono.ChSolver.Type_SPARSE_LU)       # direct solver: the shaft gears mix tiny and large inertias
+        ground = self.ground = self._body("ground", 1.0, (0, 0, 0), fixed=True)
+        vert = chrono.QuatFromAngleX(-math.pi / 2)            # prismatic axis (local z) along global y
+        horiz = chrono.QuatFromAngleY(math.pi / 2)            # along global x
+        about_x = chrono.QuatFromAngleY(math.pi / 2)          # revolute axis (local z) along global x
+        about_mz = chrono.QuatFromAngleY(math.pi)             # revolute axis along global -z
 
         y0 = start_floor * self.FH
-        self.car = chrono.ChBody(); self.car.SetMass(self.m_car); self.car.SetPos(chrono.ChVector3d(0, y0, 0))
-        s.Add(self.car)
-        jc = chrono.ChLinkLockPrismatic(); jc.Initialize(self.car, ground, chrono.ChFramed(chrono.ChVector3d(0, y0, 0), vert)); s.Add(jc)
-        # counterweight hangs so that ropes are taut at the start floor
-        self.cw0 = self.top - 1.0 - (y0 - 0.0) - 2.0
-        self.cw = chrono.ChBody(); self.cw.SetMass(self.m_cw); self.cw.SetPos(chrono.ChVector3d(2.5, self.cw0, 0))
-        s.Add(self.cw)
-        jw = chrono.ChLinkLockPrismatic(); jw.Initialize(self.cw, ground, chrono.ChFramed(chrono.ChVector3d(2.5, self.cw0, 0), vert)); s.Add(jw)
+        self.car = self._body("car", self.m_car, (0, y0, 0))
+        self._joint(chrono.ChLinkLockPrismatic(), self.car, ground, (0, y0, 0), vert)
+        self.cw0 = GEO.TOP - 3.8 - y0
+        self.cw = self._body("cw", self.m_cw, (GEO.CW_X, self.cw0, GEO.CW_Z))
+        self._joint(chrono.ChLinkLockPrismatic(), self.cw, ground, (GEO.CW_X, self.cw0, GEO.CW_Z), vert)
 
-        self.sheave = chrono.ChBody(); self.sheave.SetMass(200.0)
-        J = v("sheave_inertia") + v("motor_inertia") * self.N ** 2   # everything reflected to the sheave
-        self.sheave.SetInertiaXX(chrono.ChVector3d(J, J, J)); self.sheave.SetPos(chrono.ChVector3d(1.25, self.top, 0))
-        s.Add(self.sheave)
+        # traction sheave (rotates about -z, so a positive angle lifts the car rope on its left side)
+        self.sheave = self._body("sheave", 400.0, GEO.SHEAVE, inertia=v("sheave_inertia"))
         self.hoist = chrono.ChLinkMotorRotationTorque()
-        self.hoist.Initialize(self.sheave, ground, chrono.ChFramed(chrono.ChVector3d(1.25, self.top, 0)))
+        self.hoist.Initialize(self.sheave, ground, chrono.ChFramed(V(*GEO.SHEAVE), about_mz))
         self.hoist_fn = chrono.ChFunctionSetpoint(); self.hoist.SetTorqueFunction(self.hoist_fn); s.Add(self.hoist)
+        # motor rotor with brake drum, geared rigidly to the sheave
+        self.rotor = self._body("rotor", 40.0, GEO.ROTOR, inertia=v("motor_inertia"))
+        self.rotor_link = chrono.ChLinkMotorRotationTorque()
+        self.rotor_link.Initialize(self.rotor, ground, chrono.ChFramed(V(*GEO.ROTOR), about_x))
+        self.rotor_fn = chrono.ChFunctionSetpoint(); self.rotor_link.SetTorqueFunction(self.rotor_fn); s.Add(self.rotor_link)
+        self._gear(self.rotor, V(1, 0, 0), self.sheave, V(0, 0, -1), 1.0 / self.N)
+        # brake shoes above and below the drum
+        self.shoes = []
+        for name, sgn in (("shoe_a", 1), ("shoe_b", -1)):
+            pos = (GEO.DRUM_X, GEO.ROTOR[1] + sgn * (GEO.DRUM_R + 0.03), GEO.ROTOR[2])
+            b = self._body(name, 20.0, pos)
+            self._joint(chrono.ChLinkLockPrismatic(), b, ground, pos, vert)
+            self.shoes.append((b, sgn, pos[1], b.AddAccumulator()))
+        self.brake_cmd, self.brake_on, self.brake_angle = True, True, 0.0
+        # overspeed governor + tension pulley (turned by the car), deflector (turned by the counterweight)
+        self.gov = self._body("gov", 8.0, GEO.GOV, inertia=0.08)
+        self._joint(chrono.ChLinkLockRevolute(), self.gov, ground, GEO.GOV, about_mz)
+        self._gear_translation(self.car, V(0, 1, 0), self.gov, V(0, 0, -1), 1.0 / GEO.GOV_R)
+        self.gov_pit = self._body("gov_pit", 8.0, GEO.GOV_PIT, inertia=0.08)
+        self._joint(chrono.ChLinkLockRevolute(), self.gov_pit, ground, GEO.GOV_PIT, about_mz)
+        self._gear_translation(self.car, V(0, 1, 0), self.gov_pit, V(0, 0, -1), 1.0 / GEO.GOV_R)
+        self.defl = self._body("defl", 30.0, GEO.DEFL, inertia=0.3)
+        self._joint(chrono.ChLinkLockRevolute(), self.defl, ground, GEO.DEFL, about_mz)
+        self._gear_translation(self.cw, V(0, 1, 0), self.defl, V(0, 0, 1), 1.0 / GEO.DEFL_R)   # rope leaves on its right side
 
-        # ropes: references at the start, pre-stretched by the static load
+        # rope references at the start, pre-stretched by the static load
         self.yc_ref0, self.yw_ref0 = y0, self.cw0
         self.EA = v("rope_EA") * self.f["rope_k_mult"]
         self.pre_c = self.m_hung * G / self._k(self._Lc(y0))
         self.pre_w = self.m_cw * G / self._k(self._Lw(self.cw0))
-        self.acc_car, self.acc_cw, self.acc_sh = self.car.AddAccumulator(), self.cw.AddAccumulator(), self.sheave.AddAccumulator()
-        self.brake_on, self.brake_angle = True, 0.0
+        self.acc_car, self.acc_cw = self.car.AddAccumulator(), self.cw.AddAccumulator()
+        self.acc_sh, self.acc_rot = self.sheave.AddAccumulator(), self.rotor.AddAccumulator()
         self.T_car = self.T_cw = 0.0
 
-        # --- door equipment on the car -------------------------------------
-        dpv = lambda k: dp[k].value
-        self.door = chrono.ChBody(); self.door.SetMass(dpv("door_mass")); self.door.SetPos(chrono.ChVector3d(0, y0, 0))
-        s.Add(self.door)
-        jd = chrono.ChLinkLockPrismatic(); jd.Initialize(self.door, self.car, chrono.ChFramed(chrono.ChVector3d(0, y0, 0), chrono.QuatFromAngleY(math.pi / 2)))
-        s.Add(jd)
-        self.pulley = chrono.ChBody(); self.pulley.SetMass(1.0); I = dpv("rotor_inertia")
-        self.pulley.SetInertiaXX(chrono.ChVector3d(I, I, I)); self.pulley.SetPos(chrono.ChVector3d(0, y0 + 2.5, 0)); s.Add(self.pulley)
+        # --- SIDOOR door equipment on the car ---------------------------------
+        self.door = self._body("door", self.m_cdoor, (0, y0, 0))
+        self._joint(chrono.ChLinkLockPrismatic(), self.door, self.car, (0, y0, 0), horiz)
+        pp = (GEO.PULLEY[0], GEO.PULLEY[1] + y0, GEO.PULLEY[2])
+        self.pulley = self._body("pulley", 1.0, pp, inertia=dpv("rotor_inertia"))
         self.dmotor = chrono.ChLinkMotorRotationTorque()
-        self.dmotor.Initialize(self.pulley, self.car, chrono.ChFramed(chrono.ChVector3d(0, y0 + 2.5, 0)))
+        self.dmotor.Initialize(self.pulley, self.car, chrono.ChFramed(V(*pp)))
         self.dmotor_fn = chrono.ChFunctionSetpoint(); self.dmotor.SetTorqueFunction(self.dmotor_fn); s.Add(self.dmotor)
+        self.rollers = []
+        for i, rp in enumerate(GEO.ROLLERS):
+            p = (rp[0], rp[1] + y0, rp[2])
+            r = self._body(f"roller{i}", 0.2, p, inertia=6e-5)
+            self._joint(chrono.ChLinkLockRevolute(), r, self.door, p, about_mz)
+            self._gear_translation(self.door, V(1, 0, 0), r, V(0, 0, -1), 1.0 / GEO.ROLLER_R)
+            self.rollers.append(r)
         self.acc_door, self.acc_pul = self.door.AddAccumulator(), self.pulley.AddAccumulator()
         self.ext_force, self.belt_force = 0.0, 0.0
+        # landing doors, one per floor
+        self.ldoors = []
+        for fl in range(len(landings)):
+            p = (0.0, fl * self.FH, GEO.LANDING_Z)
+            b = self._body(f"landing{fl}", self.m_ldoor, p)
+            self._joint(chrono.ChLinkLockPrismatic(), b, ground, p, horiz)
+            self.ldoors.append((b, b.AddAccumulator()))
+
+        if self.vis:
+            GEO.build_static(self.vis, ground)
+            GEO.build_car(self.vis, self.car, y0)
+            GEO.build_cw(self.vis, self.cw)
+            GEO.build_door(self.vis, self.door, y0)
+            GEO.build_rotor(self.vis, self.rotor)
+            GEO.build_wheel(self.vis, self.sheave, "sheave", GEO.SHEAVE, GEO.SHEAVE_R, 0.16, 3, "sheave")
+            self.vis.cyl(self.sheave, "sheave", 0.06, 0.5, (GEO.SHEAVE[0], GEO.SHEAVE[1], GEO.SHEAVE[2] - 0.3), "z", "steel")   # output shaft into the gearbox
+            for name, body, c in (("gov", self.gov, GEO.GOV), ("gov_pit", self.gov_pit, GEO.GOV_PIT), ("defl", self.defl, GEO.DEFL)):
+                build_r = GEO.GOV_R if name != "defl" else GEO.DEFL_R
+                GEO.build_wheel(self.vis, body, name, c, build_r, 0.06, 2, name)
+            GEO.build_wheel(self.vis, self.pulley, "pulley", pp, 0.05, 0.05, 2, "pulley")
+            for i, r in enumerate(self.rollers):
+                p = r.GetPos()
+                GEO.build_wheel(self.vis, r, f"roller{i}", (p.x, p.y, p.z), GEO.ROLLER_R, 0.03, 1, f"roller{i}")
+            for name, sgn in (("shoe_a", 1), ("shoe_b", -1)):
+                b = self.bodies[name]; p = b.GetPos()
+                self.vis.box(b, name, (0.1, 0.06, 0.24), (p.x, p.y, p.z), "dark", name)
+            for fl, (b, _) in enumerate(self.ldoors):
+                p = b.GetPos()
+                self.vis.box(b, f"landing{fl}", (0.8, 2.2, 0.05), (0, p.y + 1.12, GEO.LANDING_Z), "landing", f"landing{fl}")
+
+    # ---------------- building blocks ----------------
+    def _body(self, name, mass, pos, fixed=False, inertia=None):
+        b = chrono.ChBody(); b.SetName(name); b.SetMass(mass); b.SetPos(V(*pos)); b.SetFixed(fixed)
+        if inertia is not None:
+            b.SetInertiaXX(V(inertia, inertia, inertia))
+        self.sys.Add(b); self.bodies[name] = b
+        return b
+
+    def _joint(self, link, b1, b2, pos, rot):
+        link.Initialize(b1, b2, chrono.ChFramed(V(*pos), rot)); self.sys.Add(link)
+        return link
+
+    def _gear(self, b1, d1, b2, d2, ratio):
+        """Rigid gear between two body rotations: speed2 = ratio * speed1."""
+        a, c = chrono.ChShaft(), chrono.ChShaft()
+        for sh in (a, c):
+            sh.SetInertia(1e-4); self.sys.Add(sh)
+        ja = chrono.ChShaftBodyRotation(); ja.Initialize(a, b1, d1); self.sys.Add(ja)
+        jc = chrono.ChShaftBodyRotation(); jc.Initialize(c, b2, d2); self.sys.Add(jc)
+        g = chrono.ChShaftsGear(); g.Initialize(a, c); g.SetTransmissionRatio(ratio); self.sys.Add(g)
+
+    def _gear_translation(self, b1, d1, b2, d2, ratio):
+        """Rope or rolling contact without slip: rotation speed of b2 = ratio * translation speed of b1."""
+        a, c = chrono.ChShaft(), chrono.ChShaft()
+        for sh in (a, c):
+            sh.SetInertia(1e-4); self.sys.Add(sh)
+        ja = chrono.ChShaftBodyTranslation(); ja.Initialize(a, b1, d1, b1.GetPos()); self.sys.Add(ja)
+        jc = chrono.ChShaftBodyRotation(); jc.Initialize(c, b2, d2); self.sys.Add(jc)
+        g = chrono.ChShaftsGear(); g.Initialize(a, c); g.SetTransmissionRatio(ratio); self.sys.Add(g)
 
     # ---------------- rope geometry ----------------
-    def _Lc(self, y): return max(self.top - (y + 2.6), 1.0)        # car crosshead ~2.6 m above the sill
-    def _Lw(self, y): return max(self.top - y, 1.0)
+    def _Lc(self, y): return max(GEO.SHEAVE[1] - (y + GEO.CAR_HITCH[1]), 1.0)
+    def _Lw(self, y): return max(GEO.SHEAVE[1] - (y + GEO.CW_H / 2), 1.0)
     def _k(self, L): return self.EA / L
 
     # ---------------- state ----------------
@@ -91,6 +194,10 @@ class ElevatorPlant:
     @property
     def sheave_omega(self): return self.hoist.GetMotorAngleDt()
     @property
+    def rotor_angle(self): return self.rotor_link.GetMotorAngle()
+    @property
+    def rotor_omega(self): return self.rotor_link.GetMotorAngleDt()
+    @property
     def door_x(self): return self.door.GetPos().x
     @property
     def door_v(self): return self.door.GetPosDt().x
@@ -100,6 +207,10 @@ class ElevatorPlant:
     def door_theta(self): return self.dmotor.GetMotorAngle()
     @property
     def door_omega(self): return self.dmotor.GetMotorAngleDt()
+    @property
+    def brake_gap(self):
+        """Opening of each shoe from the drum, m (0 = touching)."""
+        return [sgn * (b.GetPos().y - y_rest) for b, sgn, y_rest, _ in self.shoes]
 
     def floor_at(self):
         """Floor whose sill is within the door zone, or None."""
@@ -111,7 +222,6 @@ class ElevatorPlant:
         R, th, om = self.R, self.sheave_angle, self.sheave_omega
         yc, vc, yw, vw = self.car_y, self.car_v, self.cw.GetPos().y, self.cw.GetPosDt().y
         zeta = self.hp["rope_damping_ratio"].value
-        # car rope: reference end moves up with R*theta
         Lc, Lw = self._Lc(yc), self._Lw(yw)
         kc, kw = self._k(Lc), self._k(Lw)
         ec = (self.yc_ref0 + R * th) - yc + self.pre_c
@@ -120,7 +230,6 @@ class ElevatorPlant:
         Tc = max(0.0, kc * ec + cc * (R * om - vc))
         Tw = max(0.0, kw * ew + cw_ * (-R * om - vw))
         self.T_car, self.T_cw = Tc, Tw
-        # guide friction (+ worn shoes knock against the rail)
         fr_c = self.hp["guide_friction_car"].value * self.var_fric * (1 + 1.5 * self.f["guide_wear"])
         fr_w = self.hp["guide_friction_cw"].value * self.var_fric
         knock = 0.0
@@ -128,14 +237,31 @@ class ElevatorPlant:
             knock = 400 * self.f["guide_wear"] * self.rng.standard_normal() * min(abs(vc), 1.0)
         Fc = Tc - fr_c * math.tanh(vc / 0.003) + knock
         Fw = Tw - fr_w * math.tanh(vw / 0.003)
-        # sheave: rope torques, brake, brake drag, gear losses handled by the drive (efficiency)
-        tau = (Tw - Tc) * R
+        tau_s = (Tw - Tc) * R - 30.0 * om                      # rope torques + bearing loss at the sheave
+        return Fc, Fw, tau_s
+
+    def _brake(self):
+        """Shoe dynamics; returns the drum torque at the rotor (rotor axis)."""
+        N = self.N
+        for b, sgn, y_rest, acc in self.shoes:
+            u = sgn * (b.GetPos().y - y_rest); du = sgn * b.GetPosDt().y
+            F = (2500.0 if not self.brake_cmd else 0.0) - 1500.0 - 2e4 * u - 200 * du   # magnet vs. spring (opening direction)
+            if u < 0:
+                F += -1e6 * u - 2000 * du                      # shoe pressed on the drum
+            if u > 0.0012:
+                F += -1e6 * (u - 0.0012) - 2000 * du           # magnet stop
+            F += sgn * self.shoes[0][0].GetMass() * G          # cancel gravity along the slide: shoes act sideways in reality
+            b.EmptyAccumulator(acc); b.AccumulateForce(acc, V(0, sgn * F, 0), b.GetPos(), False)
+        engaged = all(g < 1e-4 for g in self.brake_gap)
+        if engaged and not self.brake_on:
+            self.brake_angle = self.sheave_angle
+        self.brake_on = engaged
+        th, om = self.sheave_angle, self.sheave_omega
         if self.brake_on:
-            tau += -5e5 * (th - self.brake_angle) - 5e3 * om
+            tau_s = -5e5 * (th - self.brake_angle) - 5e3 * om
         else:
-            tau += -self.f["brake_drag"] * self.hp["brake_torque"].value * 0.15 * math.tanh(om / 0.02)
-        tau += -30.0 * om                                     # bearing/gear viscous loss at the sheave
-        return Fc, Fw, tau
+            tau_s = -self.f["brake_drag"] * self.hp["brake_torque"].value * 0.15 * math.tanh(om / 0.02)
+        return tau_s / N                                       # drum is on the rotor shaft
 
     def _door_forces(self):
         p, f = self.dp, self.f
@@ -151,40 +277,51 @@ class ElevatorPlant:
         Ff = -fc * math.tanh(v / 0.004) - p["rail_friction_viscous"].value * v
         d = p["roller_diameter"].value
         Ff += f["flat_spot_amp"] * max(0.0, math.sin(2 * math.pi * x / (math.pi * d))) ** 8 * (1 if abs(v) > 1e-3 else 0)
-        fl = self.floor_at()
-        Fl = 0.0
-        if fl is not None and 0 <= fl < len(self.landings):     # coupled to this floor's landing door
-            L = self.landings[fl]
-            Fl = -L["closer_force"]
-            if x < 0.10:
-                Fl += -L["sill_friction"] * math.tanh(v / 0.004)
         stroke = p["stroke"].value
         Fs = -2e6 * x - 4e3 * v if x < 0 else (-2e6 * (x - stroke) - 4e3 * v if x > stroke else 0.0)
-        return Fb, Fb + Ff + Fl + Fs + self.ext_force, R
+        # vane coupling to this floor's landing door
+        Fv = 0.0
+        fl = self.floor_at()
+        for i, (ld, acc) in enumerate(self.ldoors):
+            xl, vl = ld.GetPos().x, ld.GetPosDt().x
+            Fl = 0.0
+            if i == fl:
+                Fv_i = 3e4 * (x - xl) + 600 * (v - vl)
+                Fl += Fv_i; Fv -= Fv_i
+            L = self.landings[i]
+            Fl += -L["closer_force"]
+            if xl < 0.10:
+                Fl += -L["sill_friction"] * math.tanh(vl / 0.004)
+            if xl < 0:
+                Fl += -2e5 * xl - 2e3 * vl
+            ld.EmptyAccumulator(acc); ld.AccumulateForce(acc, V(Fl, 0, 0), ld.GetPos(), False)
+        return Fb, Fb + Ff + Fs + Fv + self.ext_force, R
 
     def step(self, hoist_motor_torque, door_torque):
         """hoist_motor_torque at the motor shaft; door_torque at the door pulley."""
-        Fc, Fw, tau = self._hoist_forces()
+        Fc, Fw, tau_s = self._hoist_forces()
         eta = self.hp["gear_efficiency"].value
-        tm = hoist_motor_torque * self.N
-        tau += tm * eta if tm * self.sheave_omega >= 0 else tm / eta    # worm gear losses depend on power flow
+        tm, N = hoist_motor_torque, self.N
+        # worm gear losses depend on power flow; the rigid gear passes tm*N, the rest is the loss at the sheave
+        tau_s += (tm * N * eta if tm * self.sheave_omega >= 0 else tm * N / eta) - tm * N
+        tau_r = tm + self._brake()
         if self.f["motor_bearing"] > 0:
-            tau += -8.0 * self.f["motor_bearing"] * self.N * math.tanh(self.sheave_omega / 0.01)
+            tau_r += -8.0 * self.f["motor_bearing"] * math.tanh(self.rotor_omega / (0.01 * N))
         Fb, Fd, Rp = self._door_forces()
-        V = chrono.ChVector3d
         self.car.EmptyAccumulator(self.acc_car); self.car.AccumulateForce(self.acc_car, V(0, Fc, 0), self.car.GetPos(), False)
         self.cw.EmptyAccumulator(self.acc_cw); self.cw.AccumulateForce(self.acc_cw, V(0, Fw, 0), self.cw.GetPos(), False)
-        self.sheave.EmptyAccumulator(self.acc_sh); self.sheave.AccumulateTorque(self.acc_sh, V(0, 0, tau), False)
+        self.sheave.EmptyAccumulator(self.acc_sh); self.sheave.AccumulateTorque(self.acc_sh, V(0, 0, -tau_s), False)
+        self.rotor.EmptyAccumulator(self.acc_rot); self.rotor.AccumulateTorque(self.acc_rot, V(tau_r, 0, 0), False)
         self.door.EmptyAccumulator(self.acc_door); self.door.AccumulateForce(self.acc_door, V(Fd, 0, 0), self.door.GetPos(), False)
         self.pulley.EmptyAccumulator(self.acc_pul); self.pulley.AccumulateTorque(self.acc_pul, V(0, 0, -Fb * Rp), False)
         self.hoist_fn.SetSetpoint(0.0, self.sys.GetChTime())
+        self.rotor_fn.SetSetpoint(0.0, self.sys.GetChTime())
         self.dmotor_fn.SetSetpoint(door_torque, self.sys.GetChTime())
         self.sys.DoStepDynamics(self.dt)
 
     def set_brake(self, on):
-        if on and not self.brake_on:
-            self.brake_angle = self.sheave_angle
-        self.brake_on = on
+        """Brake command from the drive (True = magnet off, spring closes the shoes)."""
+        self.brake_cmd = on
 
     # vibration sources the kit can feel
     def car_vibration(self):
@@ -197,3 +334,13 @@ class ElevatorPlant:
 
     def door_roughness(self):
         return 0.15 * self.f["roughness_mult"] * abs(self.door_v) / 0.3 * self.rng.standard_normal()
+
+    # ---------------- poses for the viewer ----------------
+    def poses(self):
+        out = {}
+        for name, b in self.bodies.items():
+            if b.IsFixed():
+                continue
+            p, q = b.GetPos(), b.GetRot()
+            out[name] = (p.x, p.y, p.z, q.e0, q.e1, q.e2, q.e3)
+        return out

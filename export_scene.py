@@ -1,0 +1,102 @@
+"""Export the Chrono model for the web viewer: every body's visual shapes once (scene.json) and,
+per scenario, the pose of every moving body at 100 Hz plus the kit's signals (trip_<key>.json).
+
+The viewer does no physics and no kinematics of its own: it places each body where Chrono put it.
+Only the ropes are drawn between the attachment points of the bodies they connect.
+
+usage: python export_scene.py <out_dir>
+"""
+import json, os, sys
+import numpy as np
+from elevsim.sim_full import Run, COL
+from elevsim import geometry as GEO
+
+SC = [("healthy", "Sano", None, 0), ("guide_wear", "Guiadores gastados", "guide_wear", 0.6),
+      ("brake_drag", "Freno que roza", "brake_drag", 0.6), ("motor_bearing", "Rodamiento del motor", "motor_bearing", 0.6),
+      ("rope_wear", "Cables gastados", "rope_wear", 0.6), ("roller_wear", "Rodillos de puerta gastados", "roller_wear", 0.6),
+      ("belt_slack", "Correa de puerta floja", "belt_slack", 0.6), ("hanger_misalign", "Colgador desalineado", "hanger_misalign", 0.6),
+      ("dirty_sill", "Umbral sucio (piso 3)", "dirty_sill", 0.6), ("weak_closer", "Cerrador débil (piso 3)", "weak_closer", 0.6)]
+WIRES = ("dir_up", "dir_down", "brake_release", "door_zone", "cmd_open", "cmd_close", "door_opened", "door_closed", "light_curtain")
+RATE = 100
+
+
+def record(run, dest):
+    """Run one trip and keep every 10th physics step (1 ms steps -> 100 Hz)."""
+    p = run.plant
+    frames = []
+    orig = p.step
+
+    def step(*a):
+        orig(*a)
+        if len(frames_count) % 10 == 0:
+            frames.append((p.sys.GetChTime(), p.poses(), p.T_car, p.T_cw, min(p.brake_gap)))
+        frames_count.append(1)
+    frames_count = []
+    p.step = step
+    rec = run.trip(dest=dest)
+    p.step = orig
+    return rec, frames
+
+
+def compress(series):
+    """Per component: a single number if it never changes (after rounding), else the full list."""
+    arr = np.array(series)
+    out = []
+    for j in range(arr.shape[1]):
+        col = np.round(arr[:, j], 5 if j >= 3 else 4)
+        out.append(float(col[0]) if np.all(col == col[0]) else col.tolist())
+    return out
+
+
+def main(out_dir):
+    os.makedirs(out_dir, exist_ok=True)
+    index = []
+    scene = None
+    for key, label, fault, sev in SC:
+        run = Run(fault=fault, severity=sev, seed=31, trace=True)
+        run._set_load(150.0)
+        if scene is None:
+            p = run.plant
+            scene = dict(
+                bodies={name: dict(start=[round(v, 4) for v in (b.GetPos().x, b.GetPos().y, b.GetPos().z)],
+                                   shapes=p.vis.shapes.get(name, []))
+                        for name, b in p.bodies.items()},
+                struct=sorted(GEO.STRUCT),
+                colors={k: "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in v) for k, v in GEO.COL.items()},
+                geo=dict(FH=GEO.FH, FLOORS=GEO.FLOORS, TOP=GEO.TOP, PIT=GEO.PIT, MR=GEO.MR, MY=GEO.MY,
+                         SHEAVE=GEO.SHEAVE, SHEAVE_R=GEO.SHEAVE_R, DEFL=GEO.DEFL, DEFL_R=GEO.DEFL_R, GOV=GEO.GOV,
+                         GOV_PIT=GEO.GOV_PIT, GOV_R=GEO.GOV_R, CAR_HITCH=GEO.CAR_HITCH, CW_HITCH=GEO.CW_HITCH,
+                         GOV_ARM=GEO.GOV_ARM, HX0=GEO.HX0, HX1=GEO.HX1, HZ0=GEO.HZ0, HZ1=GEO.HZ1),
+                wires=WIRES, rate=RATE)
+        rec, frames = record(run, 3)
+        K, tr = rec["kit"], rec["trace"]
+        t0 = frames[0][0]
+        names = [n for n in frames[0][1]]
+        poses = {n: compress([f[1][n] for f in frames]) for n in names}
+        hp = lambda a: a - np.convolve(a, np.ones(25) / 25, mode="same")
+        ac, ad = hp(K[:, COL["acc_car"]]), hp(K[:, COL["acc_door"]])
+        rows = []
+        for k, f in enumerate(frames):
+            i = min(k * 10, len(K) - 1)
+            t, cy, cv, dx, dv, Tc, Tw, tq, ih, idr = tr[i]
+            rows.append([round(f[0] - t0, 2), round(cy, 4), round(cv, 3), round(dx, 4), round(float(K[i, COL["i_hoist"]]), 2),
+                         round(float(K[i, COL["i_door"]]), 3), round(float(np.abs(ac[i:i + 10]).max()), 3),
+                         round(float(np.abs(ad[i:i + 10]).max()), 3), round(Tc), round(Tw), round(f[4] * 1000, 2),
+                         *[int(K[i, COL[w]]) for w in WIRES]])
+        land = poses.get("landing3", [0])[0]
+        lmax = max(land) if isinstance(land, list) else land
+        out = dict(key=key, label=label, severity=sev, travel_end=round(rec["travel_steps"] / 1000, 2),
+                   level_mm=round(rec["level_err"] * 1000, 1), rows=rows, poses=poses)
+        fn = f"trip_{key}.json"
+        json.dump(out, open(os.path.join(out_dir, fn), "w"), separators=(",", ":"))
+        index.append(dict(key=key, label=label, severity=sev, file=fn, level_mm=out["level_mm"]))
+        print(key, len(rows), "frames, level", out["level_mm"], "mm, landing door 3 max", round(lmax, 3), "m",
+              os.path.getsize(os.path.join(out_dir, fn)) // 1024, "KB", flush=True)
+    scene["scenarios"] = index
+    scene["cols"] = ["t", "car_y", "car_v", "door_x", "i_hoist", "i_door", "acc_car", "acc_door", "T_car", "T_cw", "brake_gap_mm", *WIRES]
+    json.dump(scene, open(os.path.join(out_dir, "scene.json"), "w"), separators=(",", ":"))
+    print("scene", os.path.getsize(os.path.join(out_dir, "scene.json")) // 1024, "KB")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

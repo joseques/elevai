@@ -1,0 +1,521 @@
+{
+ "table": {
+  "roller_wear@0.15": {
+   "signals": {
+    "auc": 0.863,
+    "recall5": 0.612
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "roller_wear@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "roller_wear@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "belt_slack@0.15": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.486,
+    "recall5": 0.043
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "belt_slack@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.5
+  },
+  "belt_slack@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "hanger_misalign@0.15": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.414,
+    "recall5": 0.023
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "hanger_misalign@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.542,
+    "recall5": 0.066
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "hanger_misalign@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.668,
+    "recall5": 0.163
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "dirty_sill@0.15": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.626,
+    "recall5": 0.176
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "dirty_sill@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.729,
+    "recall5": 0.286
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "dirty_sill@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "weak_closer@0.15": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.506,
+    "recall5": 0.143
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "weak_closer@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.329,
+    "recall5": 0.034
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "weak_closer@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.358,
+    "recall5": 0.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "guide_wear@0.15": {
+   "signals": {
+    "auc": 0.334,
+    "recall5": 0.184
+   },
+   "current": {
+    "auc": 0.405,
+    "recall5": 0.149
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 0.833,
+    "recall5": 0.461
+   },
+   "level_mm_p95": 4.6
+  },
+  "guide_wear@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "guide_wear@0.6": {
+   "signals": {
+    "auc": 0.997,
+    "recall5": 0.971
+   },
+   "current": {
+    "auc": 0.988,
+    "recall5": 0.906
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "brake_drag@0.15": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.47,
+    "recall5": 0.057
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.6
+  },
+  "brake_drag@0.3": {
+   "signals": {
+    "auc": 0.998,
+    "recall5": 0.986
+   },
+   "current": {
+    "auc": 0.973,
+    "recall5": 0.817
+   },
+   "vibration": {
+    "auc": 0.437,
+    "recall5": 0.042
+   },
+   "fused": {
+    "auc": 0.998,
+    "recall5": 0.986
+   },
+   "level_mm_p95": 4.6
+  },
+  "brake_drag@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.443,
+    "recall5": 0.029
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.5
+  },
+  "motor_bearing@0.15": {
+   "signals": {
+    "auc": 0.913,
+    "recall5": 0.83
+   },
+   "current": {
+    "auc": 0.972,
+    "recall5": 0.822
+   },
+   "vibration": {
+    "auc": 0.704,
+    "recall5": 0.185
+   },
+   "fused": {
+    "auc": 0.963,
+    "recall5": 0.83
+   },
+   "level_mm_p95": 4.6
+  },
+  "motor_bearing@0.3": {
+   "signals": {
+    "auc": 0.932,
+    "recall5": 0.699
+   },
+   "current": {
+    "auc": 0.845,
+    "recall5": 0.419
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 0.968,
+    "recall5": 0.765
+   },
+   "level_mm_p95": 4.6
+  },
+  "motor_bearing@0.6": {
+   "signals": {
+    "auc": 0.374,
+    "recall5": 0.182
+   },
+   "current": {
+    "auc": 0.766,
+    "recall5": 0.329
+   },
+   "vibration": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.5
+  },
+  "rope_wear@0.15": {
+   "signals": {
+    "auc": 0.785,
+    "recall5": 0.404
+   },
+   "current": {
+    "auc": 0.76,
+    "recall5": 0.36
+   },
+   "vibration": {
+    "auc": 0.454,
+    "recall5": 0.044
+   },
+   "fused": {
+    "auc": 0.827,
+    "recall5": 0.404
+   },
+   "level_mm_p95": 4.6
+  },
+  "rope_wear@0.3": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.457,
+    "recall5": 0.036
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 4.7
+  },
+  "rope_wear@0.6": {
+   "signals": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "current": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "vibration": {
+    "auc": 0.404,
+    "recall5": 0.029
+   },
+   "fused": {
+    "auc": 1.0,
+    "recall5": 1.0
+   },
+   "level_mm_p95": 5.2
+  }
+ },
+ "trips": 4650,
+ "leveling": {
+  "healthy_mm_p95": 4.6088392759137955
+ }
+}
