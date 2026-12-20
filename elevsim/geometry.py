@@ -10,9 +10,15 @@ car, worm-geared machine above the hoistway with the sheave axis along x, deflec
 moves the counterweight ropes to the back, overspeed governor in the machine room with its
 tension pulley in the pit, spring buffers in the pit.
 """
+import json
 import math
+import os
 import pychrono as chrono
 from . import detail_hw
+
+# CAD parts (cad/machine.py, CadQuery) tessellated to one OBJ per (body, colour), vertices relative
+# to the body's starting position
+MESH_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 
 FH, FLOORS = 3.2, 6
 TOP = FLOORS * FH + 1.5            # headroom reference: matches HOIST["headroom_y"]
@@ -77,6 +83,19 @@ COL = dict(concrete=_c(0xa9a59d), slab=_c(0x8d8880), block=_c(0xe3ddd2), earth=_
 STRUCT = {"concrete", "slab", "block", "earth", "corridor", "tile", "frame", "vent", "light", "wood"}
 
 
+_META = None
+# which colour group of a CAD body lights up red when its label's part is the faulty one
+CAD_HIGHLIGHT = {"motor": "motor", "drum": "steel", "gearbox": "green", "sheave": "ochre", "brake_magnet": "dark"}
+
+
+def _cad_meta():
+    global _META
+    if _META is None:
+        with open(os.path.join(MESH_ROOT, "meshes", "machine.json")) as fh:
+            _META = json.load(fh)
+    return _META
+
+
 class Visuals:
     """Adds Chrono visual shapes to bodies and keeps a plain record of them for the web exporter."""
 
@@ -126,6 +145,32 @@ class Visuals:
             self.seg(body, name, pts[i - 1], pts[i], r, color, tag if i == 1 else None)
         for p in pts[1:-1]:
             self.sphere(body, name, r, p, color)
+
+    def mesh(self, body, name, path, color, origin, tag=None, anchor=None):
+        """Triangle mesh from an OBJ under assets/ whose vertices are relative to the global point
+        origin (the body's starting position, so the offset is normally zero)."""
+        tm = chrono.ChTriangleMeshConnected.CreateFromWavefrontFile(os.path.join(MESH_ROOT, path), True, False)
+        sh = chrono.ChVisualShapeTriangleMesh()
+        sh.SetMesh(tm)
+        sh.SetMutable(False)
+        rec = dict(t="mesh", f=path, c=color, tag=tag)
+        if anchor is not None:
+            rec["tp"] = [round(v, 4) for v in anchor]
+        self._add(body, name, sh, rec, origin, chrono.QUNIT)
+
+    def cad(self, body, name, cad_body, origin):
+        """Every CAD part of one machine body. Each label becomes an 'anchor' record (no shape) at the
+        point cad/machine.py stored, so the viewer puts it on the part rather than at the mesh origin."""
+        meta = _cad_meta()
+        for part in meta["parts"]:
+            if part["body"] == cad_body:
+                self.mesh(body, name, part["f"], part["c"], origin)
+        p0 = body.GetPos()
+        off = (origin[0] - p0.x, origin[1] - p0.y, origin[2] - p0.z)
+        for t, v in meta["tags"].items():
+            if v["body"] == cad_body:
+                self.shapes.setdefault(name, []).append(
+                    dict(t="anchor", tag=t, c="dark", hl=CAD_HIGHLIGHT.get(t), p=[round(a + b, 4) for a, b in zip(v["p"], off)]))
 
     def spokes(self, body, name, centre, r, length, axis, n, color="stripe"):
         """Flat bars across a rotating disc, so its turning is visible."""
@@ -228,7 +273,7 @@ def build_static(vis, ground):
     S((0.5, 0.04, 0.5), (HX0 + 0.45, MR + 0.02, HZ0 + 0.45), "vent")
     # machine room on top of the hoistway walls: floor slab, walls, roof, door, window, light, hoisting beam
     mx0, mx1, mz0, mz1 = wx0 - 0.4, wx1 + 0.6, wz0 - 0.2, wz1 + 0.5
-    S((mx1 - mx0, 0.3, mz1 - mz0), ((mx0 + mx1) / 2, MR - 0.15, (mz0 + mz1) / 2), "slab")
+    # floor slab with its rope openings: CAD mesh below
     S((mx1 - mx0, MRH, WALL), ((mx0 + mx1) / 2, MR + MRH / 2, mz0 + WALL / 2), "concrete")
     S((WALL, MRH, mz1 - mz0), (mx0 + WALL / 2, MR + MRH / 2, (mz0 + mz1) / 2), "concrete")
     S((WALL, MRH, mz1 - mz0), (mx1 - WALL / 2, MR + MRH / 2, (mz0 + mz1) / 2), "concrete")
@@ -238,43 +283,9 @@ def build_static(vis, ground):
     S((0.7, 0.4, 0.05), (mx0 + 0.9, MR + 1.9, mz0 + WALL + 0.03), "vent")
     S((0.5, 0.05, 0.12), (cx, MR + MRH - 0.03, 0), "light")
     S((0.12, 0.2, mz1 - mz0 - 2 * WALL), (CAR_X, MR + MRH - 0.1, (mz0 + mz1) / 2), "paint")
-    # machine: concrete sleepers with steel channels across the hoistway walls, rubber pads, bedplate
-    zA, zB = SHEAVE[2] - 0.35, MOTOR_Z + 0.2
-    for bz in (zA, zB):
-        S((HX1 - HX0 + 0.4, 0.11, 0.26), (cx, MR + 0.055, bz), "concrete")
-        S((HX1 - HX0 + 0.3, 0.05, 0.1), (cx, MR + 0.135, bz), "paint")
-    for px in (SHEAVE[0] - 0.2, GEARBOX[0] + 0.3):
-        for pz in (zA, zB):
-            S((0.12, 0.04, 0.12), (px, MR + 0.18, pz), "rubber")
-    bx0, bx1 = SHEAVE[0] - 0.32, GEARBOX[0] + 0.4
-    S((bx1 - bx0, 0.08, zB - zA + 0.2), ((bx0 + bx1) / 2, MR + 0.24, (zA + zB) / 2), "paint")
-    base = MR + 0.28
-    # worm gearbox: housing, round cover over the bronze wheel, worm housing, oil sight; outboard sheave bearing
-    S((0.46, SHEAVE[1] - 0.1 - base, 0.62), (GEARBOX[0], (SHEAVE[1] - 0.1 + base) / 2, SHEAVE[2]), "green", "gearbox")
-    vis.cyl(b, n, 0.36, 0.44, (GEARBOX[0], SHEAVE[1], SHEAVE[2]), "x", "green")
-    vis.cyl(b, n, 0.05, 0.47, (GEARBOX[0], SHEAVE[1], SHEAVE[2]), "x", "dark")
-    vis.cyl(b, n, 0.11, DRUM_Z - 0.1 - SHEAVE[2], (GEARBOX[0], ROTOR[1], (DRUM_Z - 0.1 + SHEAVE[2]) / 2), "z", "green")
-    vis.cyl(b, n, 0.025, 0.02, (GEARBOX[0] + 0.235, ROTOR[1] + 0.05, SHEAVE[2]), "x", "light")
-    S((0.12, SHEAVE[1] - base, 0.3), (SHEAVE[0] - 0.22, (SHEAVE[1] + base) / 2, SHEAVE[2]), "green")
-    vis.cyl(b, n, 0.08, 0.14, (SHEAVE[0] - 0.22, SHEAVE[1], SHEAVE[2]), "x", "green")
-    # brake: two vertical arms pivoted low, spring rod across the top, magnet on top, base block
-    for sx in (-1, 1):
-        ax = ROTOR[0] + sx * (DRUM_R + 0.075)
-        S((0.04, 0.52, 0.06), (ax, ROTOR[1] - 0.04, DRUM_Z), "paint")
-        vis.cyl(b, n, 0.02, 0.1, (ax, ROTOR[1] - 0.28, DRUM_Z), "z", "dark")
-    S((0.46, ROTOR[1] - 0.3 - base, 0.14), (ROTOR[0], (ROTOR[1] - 0.3 + base) / 2, DRUM_Z), "paint")
-    vis.cyl(b, n, 0.012, 0.6, (ROTOR[0], ROTOR[1] + 0.2, DRUM_Z), "x", "steel")
-    for sx in (-1, 1):
-        for k in range(6):
-            vis.cyl(b, n, 0.03, 0.008, (ROTOR[0] + sx * (0.255 + k * 0.012), ROTOR[1] + 0.2, DRUM_Z), "x", "red")
-    S((0.2, 0.14, 0.14), (ROTOR[0], ROTOR[1] + 0.3, DRUM_Z), "dark", "brake_magnet")
-    # motor: housing with cooling ribs, feet, encoder cap (terminal box that opens: wiring.py)
-    ml = 0.52
-    vis.cyl(b, n, 0.2, ml, (ROTOR[0], ROTOR[1], MOTOR_Z), "z", "motor", "motor")
-    for k in range(9):
-        vis.cyl(b, n, 0.215, 0.012, (ROTOR[0], ROTOR[1], MOTOR_Z - ml / 2 + 0.05 + k * 0.053), "z", "motor")
-    S((0.36, ROTOR[1] - 0.1 - base, 0.4), (ROTOR[0], (ROTOR[1] - 0.1 + base) / 2, MOTOR_Z), "motor")
-    vis.cyl(b, n, 0.08, 0.06, (ROTOR[0], ROTOR[1], MOTOR_Z + ml / 2 + 0.03), "z", "dark")
+    # traction machine from CAD (cad/machine.py): bedplate on sleepers, worm gearbox, motor, brake,
+    # machine-room slab with the real rope openings. Moving parts (sheave, rotor) are on their bodies.
+    vis.cad(b, n, "ground", (0.0, 0.0, 0.0))
     # controller cabinet, kit and every cable: elevsim/wiring.py
     # governor stand and switch; deflector hangers under the slab; tension pulley frame in the pit
     S((0.3, 0.06, 0.24), (GOV[0], MR + 0.03, GOV[2] - 0.05), "paint")
@@ -288,9 +299,6 @@ def build_static(vis, ground):
     vis.cyl(b, n, 0.012, 0.14, (HX0 + 0.04, GOV_PIT[1], az), "z", "steel")
     S((ax1 - ax0, 0.05, 0.025), ((ax0 + ax1) / 2, GOV_PIT[1], az), "paint")                  # tension arm
     S((0.12, 0.2, 0.1), (ax1 - 0.04, GOV_PIT[1] - 0.12, az), "red")                          # tension weight
-    # rope holes in the machine-room slab
-    S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CAR_Z), "dark"); S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CW_Z), "dark")
-    S((0.1, 0.31, 0.1), (GOV[0] - GOV_R, MR - 0.15, GOV[2]), "dark"); S((0.1, 0.31, 0.1), (GOV[0] + GOV_R, MR - 0.15, GOV[2]), "dark")
     detail_hw.build_static(vis, b)
 
 
@@ -313,10 +321,7 @@ def build_car(vis, car, y0):
         C(0.04, 0.03, (rx + sgn * 0.035, gy, CAR_Z - 0.05), "x", "rubber")
         C(0.04, 0.03, (rx + sgn * 0.035, gy, CAR_Z + 0.05), "x", "rubber")
     B((0.3, 0.03, 0.14), (CAR_X, 3.1, CAR_Z), "steel", "hitch")
-    for k in range(4):
-        hx = CAR_X - 0.045 + k * 0.03
-        C(0.006, 0.25, (hx, 3.2, CAR_Z), "y", "steel")
-        C(0.016, 0.1, (hx, 3.15, CAR_Z), "y", "red")
+    # rope terminations (wedge sockets, springs, clamps): detail_hw.build_car
     B((CAR_W + 0.06, 0.14, CAR_D + 0.06), (CAR_X, -0.07, (z0 + z1) / 2), "dark")
     B((CAR_W, 0.02, CAR_D), (CAR_X, 0.01, (z0 + z1) / 2), "tile")
     B((0.04, CAB_H, CAR_D), (x0 + 0.02, CAB_H / 2, (z0 + z1) / 2), "car")
@@ -365,8 +370,7 @@ def build_cw(vis, cw):
         for sy in (-1, 1):
             B((0.08, 0.1, 0.1), (sx * 0.52, sy * (h / 2 + 0.12), 0), "dark")
     B((0.3, 0.03, 0.12), (0, h / 2 + 0.16, 0), "steel")
-    for k in range(4):
-        vis.cyl(cw, "cw", 0.006, 0.22, (X - 0.045 + k * 0.03, Y + h / 2 + 0.27, Z), "y", "steel")
+    # rope terminations: detail_hw.build_cw
     detail_hw.build_cw(vis, cw)
 
 
@@ -378,34 +382,16 @@ def build_door(vis, door, y0):
 
 
 def build_rotor(vis, rotor):
+    """Motor shaft with brake drum, coupling and the rescue handwheel (CAD), plus the fan the kit sees."""
     c = ROTOR
-    vis.cyl(rotor, "rotor", 0.03, MOTOR_Z - SHEAVE[2], (c[0], c[1], (MOTOR_Z + SHEAVE[2]) / 2), "z", "steel")
-    vis.cyl(rotor, "rotor", DRUM_R, 0.12, (c[0], c[1], DRUM_Z), "z", "steel", "drum")
-    vis.spokes(rotor, "rotor", (c[0], c[1], DRUM_Z), DRUM_R, 0.12, "z", 2)
+    vis.cad(rotor, "rotor", "rotor", ROTOR)
     vis.cyl(rotor, "rotor", 0.07, 0.04, (c[0], c[1], MOTOR_Z + 0.31), "z", "dark", "fan")
     vis.spokes(rotor, "rotor", (c[0], c[1], MOTOR_Z + 0.31), 0.07, 0.045, "z", 1, "kit")
-    # handwheel for manual rescue on the worm shaft's free end (turns with the motor)
-    zh = SHEAVE[2] - 0.42
-    vis.cyl(rotor, "rotor", 0.025, 0.24, (c[0], c[1], zh + 0.12), "z", "steel")
-    vis.cyl(rotor, "rotor", 0.04, 0.05, (c[0], c[1], zh), "z", "ochre")
-    rw, nseg = 0.16, 16
-    ring = [(c[0] + rw * math.cos(2 * math.pi * k / nseg), c[1] + rw * math.sin(2 * math.pi * k / nseg), zh) for k in range(nseg + 1)]
-    vis.run(rotor, "rotor", ring, 0.013, "ochre")
-    for k in range(3):
-        a = 2 * math.pi * k / 3
-        vis.seg(rotor, "rotor", (c[0], c[1], zh), (c[0] + rw * math.cos(a), c[1] + rw * math.sin(a), zh), 0.01, "ochre")
 
 
 def build_sheave(vis, sheave):
-    c = SHEAVE
-    # cast sheave painted yellow like the reference machines: flanges, one groove per rope, spokes
-    for dx in (-0.08, 0.08):
-        vis.cyl(sheave, "sheave", SHEAVE_R + 0.02, 0.03, (c[0] + dx, c[1], c[2]), "x", "ochre", "sheave" if dx < 0 else None)
-    for k in range(5):
-        vis.cyl(sheave, "sheave", SHEAVE_R + 0.008, 0.01, (c[0] - 0.06 + k * 0.03, c[1], c[2]), "x", "ochre")
-    vis.cyl(sheave, "sheave", SHEAVE_R - 0.004, 0.13, c, "x", "dark")
-    vis.spokes(sheave, "sheave", (c[0] - 0.1, c[1], c[2]), SHEAVE_R, 0.02, "x", 3, "dark")
-    vis.cyl(sheave, "sheave", 0.06, 0.62, (c[0] + 0.12, c[1], c[2]), "x", "steel")
+    """Cast traction sheave with five U grooves, lightening holes and keyed shaft (CAD)."""
+    vis.cad(sheave, "sheave", "sheave", SHEAVE)
 
 
 def build_wheel(vis, body, name, centre, r, width, axis, n_spokes, tag=None, color="steel"):

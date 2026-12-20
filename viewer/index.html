@@ -169,6 +169,7 @@ details.x1 summary{cursor:pointer;font-size:14px;color:var(--mute);min-height:32
 
 <script src="lib/three.min.js"></script>
 <script src="lib/OrbitControls.js"></script>
+<script src="lib/OBJLoader.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -220,12 +221,29 @@ scene.background = new THREE.Color(0xd3d7dc);
 const cam = new THREE.PerspectiveCamera(40, 1, 0.03, 150);
 const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 80; ctl.minDistance = 0.6;
 const V3 = (a, b, c) => new THREE.Vector3(a, b, c);
-let G, BODY = {}, TAG = {}, STRUCT = [], ropes = {}, MATS = {}, LID = {}, LIDBODY = {}, PICK = [];
+let G, BODY = {}, TAG = {}, HL = {}, HLM = {}, STRUCT = [], ropes = {}, MATS = {}, LID = {}, LIDBODY = {}, PICK = [];
 
 const MAT_OPTS = {steel:{metalness:.75, roughness:.3}, rail:{metalness:.7, roughness:.35}, door:{metalness:.6, roughness:.28}, landing:{metalness:.55, roughness:.35},
   motor:{metalness:.3, roughness:.45}, at40:{roughness:.45}, kit:{roughness:.4, emissive:0x3a2e00}, light:{emissive:0xfff2b0, emissiveIntensity:.9},
   dark:{roughness:.55, metalness:.25}, cw:{roughness:.7, metalness:.3}, car:{roughness:.6}, stripe:{roughness:.5}, belt:{roughness:.85}};
 const badMat = new THREE.MeshStandardMaterial({color:0xe5484d, emissive:0x6a0b0d, roughness:.5});
+
+// CAD parts (cad/machine.py): one OBJ per body and colour, vertices relative to the body
+const objLoader = THREE.OBJLoader ? new THREE.OBJLoader() : null;
+function loadMesh(g, s, body){
+  if (!objLoader) return;
+  fetch(s.f.replace(/\.obj$/, '.txt')).then(r => { if (!r.ok) throw new Error(s.f + ' ' + r.status); return r.text(); }).then(txt => {
+    objLoader.parse(txt).traverse(o => {
+      if (!o.isMesh) return;
+      o.material = MATS[s.c]; o.position.set(...s.p);
+      const st = STRUCT.includes(MATS[s.c]);
+      o.castShadow = !st; o.receiveShadow = true; o.userData.base = MATS[s.c];
+      if (LIDBODY[body]) o.userData.box = LIDBODY[body];
+      g.add(o); PICK.push(o);
+      const t = HL[body + '/' + s.c]; if (t) (HLM[t] = HLM[t] || []).push(o);
+    });
+  }).catch(e => console.warn('mesh', e.message));
+}
 
 function buildScene(S){
   G = S.geo;
@@ -246,6 +264,8 @@ function buildScene(S){
     const g = new THREE.Group(); g.position.set(...b.start); scene.add(g); BODY[name] = g;
     for (const s of b.shapes) {
       let geo;
+      if (s.t === 'anchor') { const a = new THREE.Object3D(); a.position.set(...s.p); g.add(a); TAG[s.tag] = a; if (s.hl) HL[name + '/' + s.hl] = s.tag; continue; }
+      if (s.t === 'mesh') { loadMesh(g, s, name); continue; }
       if (s.t === 'box') geo = new THREE.BoxGeometry(...s.s);
       else if (s.t === 'sph') geo = new THREE.SphereGeometry(s.r, 10, 8);
       else { geo = new THREE.CylinderGeometry(s.r, s.r, s.h, 36); if (s.a === 'z') geo.rotateX(Math.PI/2); if (s.a === 'x') geo.rotateZ(Math.PI/2); }
@@ -332,7 +352,7 @@ function buildLabels(){
 const BAD_TAGS = {guides:['guide0','guide1','guide2','guide3'], brake:['shoe_a','shoe_b','drum'], motor:['motor'], rollers:['roller0','roller1'], belt:['belt','pulley'], hanger:['hanger'], sill:['sill3'], closer:['closer3']};
 function setBad(key){
   const part = BAD[key];
-  for (const [p, tags] of Object.entries(BAD_TAGS)) tags.forEach(tg => { const m = TAG[tg]; if (m) m.material = p === part ? badMat : m.userData.base; });
+  for (const [p, tags] of Object.entries(BAD_TAGS)) tags.forEach(tg => { for (const m of [TAG[tg], ...(HLM[tg] || [])]) if (m && m.isMesh) m.material = p === part ? badMat : m.userData.base; });
   ropes.hoist.forEach(r => r.m.material = part === 'ropes' ? badMat : ropes.mat);
   LABELS.forEach(([, , cls], i) => labelEls[i].classList.toggle('b', !!part && cls === part));
 }

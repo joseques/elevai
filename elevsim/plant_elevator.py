@@ -147,7 +147,7 @@ class ElevatorPlant:
             for name, sgn in (("shoe_a", 1), ("shoe_b", -1)):
                 b = self.bodies[name]; p = b.GetPos()
                 self.vis.box(b, name, (0.04, 0.22, 0.12), (p.x + sgn * 0.0, p.y, p.z), "rubber", name)
-                self.vis.box(b, name, (0.03, 0.24, 0.08), (p.x + sgn * 0.035, p.y, p.z), "paint")
+                self.vis.box(b, name, (0.012, 0.24, 0.08), (p.x + sgn * 0.026, p.y, p.z), "steel")   # shoe back, inside the CAD arm
             for fl, (b, _) in enumerate(self.ldoors):
                 p = b.GetPos()
                 self.vis.box(b, f"landing{fl}", (0.84, 2.12, 0.04), (0, p.y + 1.08, GEO.LANDING_Z), "landing", f"landing{fl}")

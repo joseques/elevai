@@ -6,7 +6,7 @@ Only the ropes are drawn between the attachment points of the bodies they connec
 
 usage: python export_scene.py <out_dir>
 """
-import json, os, sys
+import json, os, shutil, sys
 import numpy as np
 from elevsim.sim_full import Run, COL
 from elevsim import geometry as GEO
@@ -64,8 +64,19 @@ def compress(series):
     return out
 
 
+def copy_meshes(out_dir):
+    """CAD meshes for the viewer, as .txt: the page server refuses the .obj media type."""
+    src = os.path.join(GEO.MESH_ROOT, "meshes")
+    dst = os.path.join(out_dir, "meshes")
+    os.makedirs(dst, exist_ok=True)
+    for f in os.listdir(src):
+        if f.endswith(".obj"):
+            shutil.copyfile(os.path.join(src, f), os.path.join(dst, f[:-4] + ".txt"))
+
+
 def main(out_dir):
     os.makedirs(out_dir, exist_ok=True)
+    copy_meshes(out_dir)
     index = []
     scene = None
     for key, label, fault, sev in SC:

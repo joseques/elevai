@@ -1,0 +1,161 @@
+{
+ "parts": [
+  {
+   "body": "ground",
+   "c": "concrete",
+   "f": "meshes/machine_ground_concrete.obj",
+   "tris": 24
+  },
+  {
+   "body": "ground",
+   "c": "dark",
+   "f": "meshes/machine_ground_dark.obj",
+   "tris": 1414
+  },
+  {
+   "body": "ground",
+   "c": "green",
+   "f": "meshes/machine_ground_green.obj",
+   "tris": 4448
+  },
+  {
+   "body": "ground",
+   "c": "light",
+   "f": "meshes/machine_ground_light.obj",
+   "tris": 324
+  },
+  {
+   "body": "ground",
+   "c": "motor",
+   "f": "meshes/machine_ground_motor.obj",
+   "tris": 2606
+  },
+  {
+   "body": "ground",
+   "c": "paint",
+   "f": "meshes/machine_ground_paint.obj",
+   "tris": 2772
+  },
+  {
+   "body": "ground",
+   "c": "rail",
+   "f": "meshes/machine_ground_rail.obj",
+   "tris": 240
+  },
+  {
+   "body": "ground",
+   "c": "red",
+   "f": "meshes/machine_ground_red.obj",
+   "tris": 28786
+  },
+  {
+   "body": "ground",
+   "c": "rubber",
+   "f": "meshes/machine_ground_rubber.obj",
+   "tris": 48
+  },
+  {
+   "body": "ground",
+   "c": "slab",
+   "f": "meshes/machine_ground_slab.obj",
+   "tris": 112
+  },
+  {
+   "body": "ground",
+   "c": "steel",
+   "f": "meshes/machine_ground_steel.obj",
+   "tris": 56582
+  },
+  {
+   "body": "ground",
+   "c": "white",
+   "f": "meshes/machine_ground_white.obj",
+   "tris": 12
+  },
+  {
+   "body": "rotor",
+   "c": "dark",
+   "f": "meshes/machine_rotor_dark.obj",
+   "tris": 648
+  },
+  {
+   "body": "rotor",
+   "c": "ochre",
+   "f": "meshes/machine_rotor_ochre.obj",
+   "tris": 9266
+  },
+  {
+   "body": "rotor",
+   "c": "rubber",
+   "f": "meshes/machine_rotor_rubber.obj",
+   "tris": 324
+  },
+  {
+   "body": "rotor",
+   "c": "steel",
+   "f": "meshes/machine_rotor_steel.obj",
+   "tris": 10222
+  },
+  {
+   "body": "rotor",
+   "c": "stripe",
+   "f": "meshes/machine_rotor_stripe.obj",
+   "tris": 48
+  },
+  {
+   "body": "sheave",
+   "c": "ochre",
+   "f": "meshes/machine_sheave_ochre.obj",
+   "tris": 35958
+  },
+  {
+   "body": "sheave",
+   "c": "steel",
+   "f": "meshes/machine_sheave_steel.obj",
+   "tris": 7618
+  }
+ ],
+ "tags": {
+  "gearbox": {
+   "body": "ground",
+   "p": [
+    0.9,
+    21.69,
+    -0.18
+   ]
+  },
+  "motor": {
+   "body": "ground",
+   "p": [
+    0.9,
+    21.72,
+    0.94
+   ]
+  },
+  "brake_magnet": {
+   "body": "ground",
+   "p": [
+    0.9,
+    22.02,
+    0.44
+   ]
+  },
+  "sheave": {
+   "body": "sheave",
+   "p": [
+    -0.09,
+    0.3,
+    0.0
+   ]
+  },
+  "drum": {
+   "body": "rotor",
+   "p": [
+    0.0,
+    0.16,
+    -0.25
+   ]
+  }
+ },
+ "cw_rope_hole_z": -0.6061
+}
