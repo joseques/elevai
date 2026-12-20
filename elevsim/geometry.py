@@ -24,6 +24,12 @@ WALL = 0.2
 # lobby / building slice around the hoistway
 BX0, BX1, BZ1 = -3.2, 4.0, 4.2
 
+# machine room, inner faces of its walls (x0, x1, z0, z1); door in the +z wall
+MR_IN = (HX0 - WALL - 0.4 + WALL, HX1 + WALL + 0.6 - WALL, HZ0 - WALL - 0.2 + WALL, HZ1 + WALL + 0.5 - WALL)
+MR_DOOR = (MR_IN[1] - 0.8, MR_IN[3])     # centre x of the door opening, its wall face z
+# travel cable: fixed end at the mid-hoistway junction box (the car end hangs from TAG travel_hook)
+TRAVEL_FIX = (HX0 + 0.11, (TOP + PIT) / 2 - 0.03, -0.4)
+
 # car
 CAR_X, CAR_Z = 0.4, 0.12            # car centre line (ropes, rails)
 CAR_W, CAR_D, CAB_H = 1.8, 1.35, 2.2
@@ -63,7 +69,10 @@ COL = dict(concrete=_c(0xa9a59d), slab=_c(0x8d8880), block=_c(0xe3ddd2), earth=_
            steel=_c(0xb9bec4), rail=_c(0x5f646b), dark=_c(0x2b2e33), paint=_c(0x47637a), green=_c(0x4f6b4a),
            car=_c(0xc8ccd1), cabin=_c(0xd9d2c3), door=_c(0xc9ccd0), landing=_c(0x9aa3ad), kit=_c(0xf5c400),
            belt=_c(0x1d1f22), cw=_c(0x50555c), motor=_c(0x2f5d8a), bronze=_c(0xb08d57), stripe=_c(0xf4f2ee),
-           at40=_c(0x3c8dbc), rubber=_c(0x1a1a1a), red=_c(0xb3332f))
+           at40=_c(0x3c8dbc), rubber=_c(0x1a1a1a), red=_c(0xb3332f),
+           c_black=_c(0x141414), c_gray=_c(0x6d7073), c_green=_c(0x2f7d4f), c_orange=_c(0xd9822b), c_blue=_c(0x2b5fb3),
+           c_brown=_c(0x6b4423), c_ye=_c(0x9bbf2a), duct=_c(0xa7aaad), pcb=_c(0x2d6b3c), drive=_c(0x1f3550), terminal=_c(0x8c9196),
+           c_kit=_c(0xe0b000), c_lblue=_c(0x5aa9e6), cabinet=_c(0xd3d4cf), white=_c(0xeeeeea), chip=_c(0x202020))
 STRUCT = {"concrete", "slab", "block", "earth", "corridor", "tile", "frame", "vent", "light", "wood"}
 
 
@@ -93,6 +102,29 @@ class Visuals:
         rot = {"z": chrono.QUNIT, "x": chrono.QuatFromAngleY(math.pi / 2), "y": chrono.QuatFromAngleX(-math.pi / 2)}[axis]
         sh = chrono.ChVisualShapeCylinder(r, h)
         self._add(body, name, sh, dict(t="cyl", r=round(r, 4), h=round(h, 4), a=axis, c=color, tag=tag), pos, rot)
+
+    def seg(self, body, name, a, b, r, color, tag=None):
+        """Round cable or rod from a to b (global points)."""
+        A, Bv = chrono.ChVector3d(*a), chrono.ChVector3d(*b)
+        d = Bv - A; L = d.Length()
+        if L < 1e-6:
+            return
+        rot = chrono.QuatFromVec2Vec(chrono.ChVector3d(0, 0, 1), d * (1.0 / L))
+        m = A + d * 0.5
+        sh = chrono.ChVisualShapeCylinder(r, L)
+        rec = dict(t="cyl", r=round(r, 4), h=round(L, 4), a="z", c=color, tag=tag, q=[round(v, 6) for v in (rot.e0, rot.e1, rot.e2, rot.e3)])
+        self._add(body, name, sh, rec, (m.x, m.y, m.z), rot)
+
+    def sphere(self, body, name, r, pos, color, tag=None):
+        sh = chrono.ChVisualShapeSphere(r)
+        self._add(body, name, sh, dict(t="sph", r=round(r, 4), c=color, tag=tag), pos, chrono.QUNIT)
+
+    def run(self, body, name, pts, r, color, tag=None):
+        """Cable along a polyline: straight pieces with a ball at each bend so it reads as one bent cable."""
+        for i in range(1, len(pts)):
+            self.seg(body, name, pts[i - 1], pts[i], r, color, tag if i == 1 else None)
+        for p in pts[1:-1]:
+            self.sphere(body, name, r, p, color)
 
     def spokes(self, body, name, centre, r, length, axis, n, color="stripe"):
         """Flat bars across a rotating disc, so its turning is visible."""
@@ -127,7 +159,7 @@ def build_static(vis, ground):
     S((wx1 - wx0, sh, BZ1 - wz1), (cx, sy, (BZ1 + wz1) / 2), "earth")
     S((wx1 - wx0, sh, 0.6), (cx, sy, wz0 - 0.3), "earth")
     S((wx1 - wx0, PIT - 0.3 - sb, wz1 - wz0), (cx, (PIT - 0.3 + sb) / 2, (wz0 + wz1) / 2), "earth")
-    # pit equipment: spring buffers on pedestals, ladder, stop switch, light, the kit's pit module
+    # pit equipment: spring buffers on pedestals, ladder, stop switch, light (the kit's pit module: wiring.py)
     for bx, bz, r, h in ((CAR_X - 0.45, CAR_Z, 0.09, 0.42), (CAR_X + 0.45, CAR_Z, 0.09, 0.42), (CW_X, CW_Z, 0.08, 0.36)):
         S((0.3, 0.25, 0.3), (bx, PIT + 0.125, bz), "paint")
         S((0.22, 0.02, 0.22), (bx, PIT + 0.26, bz), "dark")
@@ -140,8 +172,6 @@ def build_static(vis, ground):
     S((0.04, 2.2, 0.04), (HX0 + 0.1, PIT + 1.1, HZ1 - 0.15), "rail"); S((0.04, 2.2, 0.04), (HX0 + 0.5, PIT + 1.1, HZ1 - 0.15), "rail")
     S((0.12, 0.18, 0.08), (HX1 - 0.1, PIT + 1.2, HZ1 - 0.05), "red")
     S((0.22, 0.08, 0.06), (HX1 - 0.25, PIT + 1.6, HZ0 + 0.04), "light", "pit_light")
-    S((0.2, 0.1, 0.14), (HX1 - 0.35, PIT + 0.06, CW_Z + 0.05), "kit", "kit_pit")
-    vis.cyl(b, n, 0.006, 0.14, (HX1 - 0.3, PIT + 0.18, CW_Z + 0.05), "y", "dark")
     # floors: slab section, lobby floor finish, front wall with the door opening, lobby walls, columns
     for f in range(FLOORS + 1):
         y = f * FH
@@ -236,24 +266,14 @@ def build_static(vis, ground):
         for k in range(6):
             vis.cyl(b, n, 0.03, 0.008, (ROTOR[0] + sx * (0.255 + k * 0.012), ROTOR[1] + 0.2, DRUM_Z), "x", "red")
     S((0.2, 0.14, 0.14), (ROTOR[0], ROTOR[1] + 0.3, DRUM_Z), "dark", "brake_magnet")
-    # motor: housing with cooling ribs, feet, terminal box, encoder cap
+    # motor: housing with cooling ribs, feet, encoder cap (terminal box that opens: wiring.py)
     ml = 0.52
     vis.cyl(b, n, 0.2, ml, (ROTOR[0], ROTOR[1], MOTOR_Z), "z", "motor", "motor")
     for k in range(9):
         vis.cyl(b, n, 0.215, 0.012, (ROTOR[0], ROTOR[1], MOTOR_Z - ml / 2 + 0.05 + k * 0.053), "z", "motor")
     S((0.36, ROTOR[1] - 0.1 - base, 0.4), (ROTOR[0], (ROTOR[1] - 0.1 + base) / 2, MOTOR_Z), "motor")
-    S((0.14, 0.1, 0.16), (ROTOR[0] + 0.2, ROTOR[1] + 0.12, MOTOR_Z), "dark")
     vis.cyl(b, n, 0.08, 0.06, (ROTOR[0], ROTOR[1], MOTOR_Z + ml / 2 + 0.03), "z", "dark")
-    # controller cabinet, main switch, cable tray; the kit's base unit, controller tap and hoist clamp
-    ccx, ccz = mx0 + 0.75, mz0 + WALL + 0.2
-    S((0.8, 1.8, 0.4), (ccx, MR + 0.9, ccz), "paint", "controller")
-    S((0.78, 1.7, 0.02), (ccx, MR + 0.95, ccz + 0.21), "green")
-    S((0.3, 0.45, 0.15), (ccx + 0.85, MR + 1.4, mz0 + WALL + 0.075), "dark")
-    S((0.2, 0.05, 1.6), (ccx + 0.6, MR + 1.95, ccz + 0.7), "rail")
-    S((0.2, 0.14, 0.06), (ccx - 0.2, MR + 1.1, ccz + 0.25), "kit", "kit_tap")
-    S((0.34, 0.24, 0.1), (ccx + 1.3, MR + 1.6, mz0 + WALL + 0.05), "kit", "kit_base")
-    vis.cyl(b, n, 0.008, 0.22, (ccx + 1.42, MR + 1.83, mz0 + WALL + 0.05), "y", "dark", "kit_base_ant")
-    vis.cyl(b, n, 0.04, 0.06, (ROTOR[0] + 0.2, ROTOR[1] + 0.12, MOTOR_Z + 0.12), "z", "kit", "kit_clamp")
+    # controller cabinet, kit and every cable: elevsim/wiring.py
     # governor stand and switch; deflector hangers under the slab; tension pulley frame in the pit
     S((0.3, 0.4, 0.14), (GOV[0], MR + 0.2, GOV[2] - 0.12), "paint")
     S((0.1, 0.12, 0.08), (GOV[0] + 0.2, MR + 0.3, GOV[2] - 0.12), "dark")
@@ -305,21 +325,16 @@ def build_car(vis, car, y0):
     B((CAR_W - 0.1, 0.03, 0.03), (CAR_X, CAB_H + 0.8, z0 + 0.05), "rail")
     B((0.03, 0.03, CAR_D - 0.4), (x0 + 0.05, CAB_H + 0.8, (z0 + z1 - 0.3) / 2), "rail")
     B((0.03, 0.03, CAR_D - 0.4), (x1 - 0.05, CAB_H + 0.8, (z0 + z1 - 0.3) / 2), "rail")
-    B((0.25, 0.15, 0.12), (x1 - 0.3, CAB_H + 0.17, z0 + 0.2), "dark")
-    B((0.32, 0.14, 0.22), (CAR_X - 0.35, CAB_H + 0.17, z0 + 0.4), "kit", "kit_car")
-    C(0.006, 0.16, (CAR_X - 0.23, CAB_H + 0.32, z0 + 0.4), "y", "dark")
-    B((0.06, 0.04, 0.06), (CAR_X - 0.6, CAB_H + 0.12, CAR_Z), "kit", "kit_acc_car")
-    # door operator over the front: header, track, SIDOOR M3 motor + gear, AT40 controller, belt, idler
+    # car-top inspection box, AT40 controller and the kit car module open: wiring.py
+    # door operator over the front: header, track, SIDOOR M3 motor + gear, belt, idler
     B((CAR_W, 0.2, 0.1), (CAR_X, 2.55, z1 - 0.03), "dark")
     B((CAR_W - 0.1, 0.03, 0.04), (CAR_X, 2.4, DOOR_Z - 0.02), "rail", "door_rail")
     C(0.0315, 0.151, (PULLEY[0], 2.72, DOOR_Z - 0.06 - 0.118), "z", "motor", "m3")
     B((0.085, 0.098, 0.085), (PULLEY[0], 2.72, DOOR_Z - 0.06), "dark")
-    B((0.32, 0.06, 0.08), (CAR_X - 0.1, 2.7, z1 - 0.12), "at40", "at40")
     L = PULLEY[0] + 0.45
     B((L, 0.012, 0.03), ((PULLEY[0] - 0.45) / 2, PULLEY[1] + 0.05, DOOR_Z + 0.02), "belt", "belt")
     B((L, 0.012, 0.03), ((PULLEY[0] - 0.45) / 2, PULLEY[1] - 0.05, DOOR_Z + 0.02), "belt")
     C(0.05, 0.05, (-0.45, PULLEY[1], DOOR_Z), "z", "steel")
-    C(0.025, 0.04, (PULLEY[0] - 0.1, 2.72, DOOR_Z - 0.06), "x", "kit", "kit_clamp_door")
     # governor rope clamp (safety lever) from the left stile
     B((abs(GOV_ARM[0] - (x0 - 0.1)) + 0.05, 0.04, 0.04), (((x0 - 0.1) + GOV_ARM[0]) / 2, GOV_ARM[1], GOV_ARM[2]), "rail", "gov_arm")
     B((0.06, 0.06, abs(GOV_ARM[2] - CAR_Z)), (x0 - 0.1, GOV_ARM[1], (GOV_ARM[2] + CAR_Z) / 2), "rail")
@@ -340,7 +355,6 @@ def build_cw(vis, cw):
     for sx in (-1, 1):
         for sy in (-1, 1):
             B((0.08, 0.1, 0.1), (sx * 0.52, sy * (h / 2 + 0.12), 0), "dark")
-    B((0.14, 0.08, 0.05), (0.25, h / 2 + 0.19, 0.08), "kit", "kit_cw")
     B((0.3, 0.03, 0.12), (0, h / 2 + 0.16, 0), "steel")
     for k in range(4):
         vis.cyl(cw, "cw", 0.006, 0.22, (X - 0.045 + k * 0.03, Y + h / 2 + 0.27, Z), "y", "steel")

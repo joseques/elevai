@@ -21,6 +21,7 @@ Coordinates: elevsim.geometry. Positive sheave angle raises the car.
 import math
 import pychrono as chrono
 from . import geometry as GEO
+from . import wiring
 
 G = 9.81
 V = chrono.ChVector3d
@@ -44,6 +45,7 @@ class ElevatorPlant:
         self.var_fric = 1.0 + 0.06 * rng.standard_normal()
         self.vis = GEO.Visuals() if visuals else None
         self.bodies = {}
+        self.lids = {}          # box lids and the cabinet door: key -> body, motor, angles (only with visuals)
 
         s = self.sys = chrono.ChSystemNSC()
         s.SetGravitationalAcceleration(V(0, -G, 0))
@@ -150,6 +152,42 @@ class ElevatorPlant:
                 p = b.GetPos()
                 self.vis.box(b, f"landing{fl}", (0.84, 2.12, 0.04), (0, p.y + 1.08, GEO.LANDING_Z), "landing", f"landing{fl}")
                 self.vis.box(b, f"landing{fl}", (0.84, 0.1, 0.03), (0, p.y + 2.22, GEO.LANDING_Z), "steel")
+            wiring.build(self.vis, self, y0)      # cables, cabinet, kit hookups, boxes that open
+
+    # ---------------- boxes that open ----------------
+    def add_lid(self, key, label, parent, hinge, axis, angle, mass=0.3):
+        """A lid or cabinet door: its own body, hinged to its box on the parent body by a rotation
+        motor about the hinge line (axis 'x', 'y' or 'z' through the global point hinge). angle is
+        the open position, rad (its sign makes the lid swing outwards)."""
+        b = self._body(f"lid_{key}", mass, hinge, inertia=1e-3 * max(mass, 0.3))
+        rot = {"x": chrono.QuatFromAngleY(math.pi / 2), "y": chrono.QuatFromAngleX(-math.pi / 2), "z": chrono.QUNIT}[axis]
+        m = chrono.ChLinkMotorRotationAngle()
+        m.Initialize(b, parent, chrono.ChFramed(V(*hinge), rot))
+        fn = chrono.ChFunctionSetpoint(); m.SetAngleFunction(fn); self.sys.Add(m)
+        self.lids[key] = dict(body=b, motor=m, fn=fn, label=label, axis=axis, angle=angle, hinge=tuple(hinge),
+                              parent=parent.GetName(), cur=0.0, target=0.0)
+        return b
+
+    def set_lid(self, key, open_=True):
+        L = self.lids[key]; L["target"] = L["angle"] if open_ else 0.0
+
+    def toggle_lid(self, key):
+        L = self.lids[key]; self.set_lid(key, L["target"] == 0.0)
+
+    def set_all_lids(self, open_=True):
+        for k in self.lids:
+            self.set_lid(k, open_)
+
+    def lid_open_fraction(self, key):
+        L = self.lids[key]; return L["cur"] / L["angle"]
+
+    def _move_lids(self):
+        t, step = self.sys.GetChTime(), 1.6 * self.dt          # about 1 s from closed to fully open
+        for L in self.lids.values():
+            d = L["target"] - L["cur"]
+            if d:
+                L["cur"] += max(-step, min(step, d))
+            L["fn"].SetSetpoint(L["cur"], t)
 
     # ---------------- building blocks ----------------
     def _body(self, name, mass, pos, fixed=False, inertia=None):
@@ -320,6 +358,8 @@ class ElevatorPlant:
         self.hoist_fn.SetSetpoint(0.0, self.sys.GetChTime())
         self.rotor_fn.SetSetpoint(0.0, self.sys.GetChTime())
         self.dmotor_fn.SetSetpoint(door_torque, self.sys.GetChTime())
+        if self.lids:
+            self._move_lids()
         self.sys.DoStepDynamics(self.dt)
 
     def set_brake(self, on):

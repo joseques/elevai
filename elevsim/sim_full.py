@@ -27,14 +27,14 @@ def make_landings(n, building_seed):
 
 
 class Run:
-    def __init__(self, fault=None, severity=0.0, fault_floor=3, seed=0, building_seed=7, trace=False):
+    def __init__(self, fault=None, severity=0.0, fault_floor=3, seed=0, building_seed=7, trace=False, visuals=True):
         self.rng = rng = np.random.default_rng(seed)
         n = int(HOIST["floors"].value)
         self.landings = make_landings(n, building_seed)
         if fault and F.FAULTS[fault]["scope"] == "landing":
             self.landings[fault_floor] = F.landing_faults(fault, severity, self.landings[fault_floor])
         cf = F.car_faults(fault, severity) if fault and F.FAULTS[fault]["scope"] in ("car", "hoist") else {}
-        self.plant = ElevatorPlant(HOIST, DOOR, rng, self.landings, faults=cf, start_floor=0, dt=DT)
+        self.plant = ElevatorPlant(HOIST, DOOR, rng, self.landings, faults=cf, start_floor=0, dt=DT, visuals=visuals)
         self.bus = Bus(); self.drive = Drive(HOIST, DT)
         self.clamp_h = ClampCurrent(rng, 0.15, 50.0, DT)
         self.clamp_d = ClampCurrent(rng, SENSORS["current_noise_a"], SENSORS["current_lpf_hz"], DT)

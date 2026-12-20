@@ -14,7 +14,7 @@ SENS = ["signals", "current", "vibration"]
 
 def job(a):
     name, sev, n, seed = a
-    r = Run(fault=name, severity=sev, fault_floor=FLOOR, seed=seed)
+    r = Run(fault=name, severity=sev, fault_floor=FLOOR, seed=seed, visuals=False)   # no shapes, no lids: faster
     out = []
     for _ in range(n):
         rec = r.trip()

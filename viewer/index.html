@@ -78,6 +78,15 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
 .bar b{text-align:right;font-variant-numeric:tabular-nums}
 .k-signals{background:#8b8f96}.k-current{background:var(--cur)}.k-vibration{background:var(--vib)}.k-fused{background:var(--acc)}
 #wait{padding:30px max(3vw,16px);color:var(--mute)}
+.lids{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;font-size:14px}
+.lids label{display:flex;align-items:center;gap:8px;min-height:32px;margin:0;color:var(--ink);font-size:14px}
+.lids input{width:18px;height:18px;accent-color:var(--acc)}
+details.x1 summary{cursor:pointer;font-size:14px;color:var(--mute);min-height:32px;display:flex;align-items:center}
+.x1 table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+.x1 td{padding:3px 6px;border-top:1px solid var(--line);vertical-align:top}
+.x1 td:first-child{font:700 12.5px/1.3 ui-monospace,monospace;white-space:nowrap}
+.x1 tr.k td{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+#fphelp{position:absolute;left:12px;top:52px;font:600 13px/1.35 Inter,sans-serif;color:#f4f2ee;background:rgba(16,18,21,.78);padding:8px 10px;border-radius:8px;max-width:300px}
 .kit{margin:.3rem 0 0;padding-left:1rem;font-size:12.5px;line-height:1.4}.kit li{margin:.25rem 0}.kit i{color:#8a8f98}
 </style>
 </head>
@@ -85,7 +94,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
 <header>
   <div>
     <h1>Ascensor completo, simulado en Chrono</h1>
-    <p>Un solo modelo de Project Chrono: máquina de tracción con reductor, freno de zapatas, cables elásticos, limitador de velocidad, cabina, contrapeso y la puerta SIDOOR AT40 montada en la cabina (controlador y motor M3 a las medidas de sus datasheets). El kit externo (amarillo) solo escucha: una base madre en la sala de máquinas, cableada al controlador, y módulos inalámbricos en la cabina, el contrapeso y el foso.</p>
+    <p>Un solo modelo de Project Chrono: máquina de tracción con reductor, freno de zapatas, cables elásticos, limitador de velocidad, cabina, contrapeso y la puerta SIDOOR AT40 montada en la cabina (controlador y motor M3 a las medidas de sus datasheets). El kit externo (amarillo) solo escucha: una base madre en la sala de máquinas, cableada al tablero, y módulos inalámbricos en la cabina, el contrapeso y el foso. El cableado sigue el de un tablero real, y las cajas se abren.</p>
   </div>
   <nav><a href="#vivo" id="t-vivo">En vivo</a><a href="#corridas" id="t-corridas">Corridas</a></nav>
 </header>
@@ -95,7 +104,8 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
   <div id="live">
     <div id="stage"><canvas id="gl"></canvas><div id="labels"></div>
       <div id="hud"><b id="h-floor">Piso 0</b><b id="h-state">Detenido</b><b id="h-time">0,0 s</b></div>
-      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="door" aria-pressed="false">Puerta</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="pit" aria-pressed="false">Foso</button><button data-cam="shaft" aria-pressed="false">Edificio</button></div>
+      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="door" aria-pressed="false">Puerta</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="pit" aria-pressed="false">Foso</button><button data-cam="shaft" aria-pressed="false">Edificio</button><button data-cam="fp" aria-pressed="false">Primera persona</button></div>
+      <div id="fphelp" hidden>Sala de máquinas en primera persona. W A S D o flechas para caminar, Shift para ir más rápido, arrastrá para mirar. Hacé clic en una caja para abrirla o cerrarla.</div>
     </div>
     <aside>
       <div>
@@ -124,14 +134,22 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
       <div>
         <span class="lab">Kit: base madre y módulos</span>
         <ul class="kit">
-          <li><b>Base madre</b> · sala de máquinas. Junta todo, guarda el historial y corre la detección. Cableada al módulo controlador y a la pinza del motor de tracción.</li>
-          <li><b>Módulo controlador</b> · se cuelga de las borneras del controlador con entradas aisladas, solo lee: piso, dirección, freno, zona de puerta, órdenes de abrir y cerrar. No puede mandar nada al ascensor.</li>
-          <li><b>Módulo cabina</b> · inalámbrico, en el techo de cabina. Acelerómetro de cabina, pinza de corriente del SIDOOR y acelerómetro de la hoja.</li>
+          <li><b>Base madre</b> · pared de la sala de máquinas. Junta todo, guarda el historial y corre la detección. Le llegan por la bandeja portacables el cable del módulo controlador (que también le trae 24 V) y el de la pinza de corriente, que abraza la fase U entre el variador y el cable del motor.</li>
+          <li><b>Módulo controlador</b> · módulo de riel DIN junto a la bornera X1, con 16 cables naranjas a los bornes que lee (entradas aisladas): piso, dirección, freno, zona de puerta, carga, órdenes y estados de la puerta, más 24 V. No puede mandar nada al ascensor.</li>
+          <li><b>Módulo cabina</b> · inalámbrico, en el techo de cabina. Se alimenta del circuito de luz de la caja de inspección; adentro de esa caja, una pinza abraza la fase de alimentación del AT40. Acelerómetro atornillado al travesaño y acelerómetro a pila en la hoja.</li>
           <li><b>Módulo contrapeso</b> · inalámbrico, a batería. Acelerómetro sobre el contrapeso. <i>Todavía no simulado.</i></li>
-          <li><b>Módulo foso</b> · inalámbrico. Golpes en amortiguadores y vibración de rieles abajo. <i>Todavía no simulado.</i></li>
+          <li><b>Módulo foso</b> · inalámbrico, enchufado al tomacorriente del foso. Golpes en amortiguadores y vibración de rieles abajo. <i>Todavía no simulado.</i></li>
         </ul>
-        <p class="note">Línea llena: cable. Línea punteada: radio hacia la base madre.</p>
+        <p class="note">Los cables amarillos son del kit. Línea punteada: radio hacia la base madre.</p>
       </div>
+      <div>
+        <span class="lab">Cajas que se abren</span>
+        <div class="row"><button id="lids-all">Abrir todas</button></div>
+        <div class="lids" id="lids"></div>
+        <p class="note">Cada tapa es un cuerpo de Chrono con su bisagra. También se abren con un clic sobre la caja.</p>
+      </div>
+      <details class="x1"><summary id="x1-sum">Bornera X1 del tablero</summary><table id="x1"></table>
+        <p class="note">Bornera de un tablero genérico de microprocesador con variador. Los nombres de bornes cambian según la marca del tablero: antes de conectar el kit hay que verificarlos con el esquema eléctrico de cada equipo.</p></details>
       <div>
         <span class="lab">Cables del controlador que lee el módulo controlador</span>
         <div class="wires" id="wires"></div>
@@ -202,7 +220,7 @@ scene.background = new THREE.Color(0xd3d7dc);
 const cam = new THREE.PerspectiveCamera(40, 1, 0.03, 150);
 const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 80; ctl.minDistance = 0.6;
 const V3 = (a, b, c) => new THREE.Vector3(a, b, c);
-let G, BODY = {}, TAG = {}, STRUCT = [], ropes = {}, MATS = {};
+let G, BODY = {}, TAG = {}, STRUCT = [], ropes = {}, MATS = {}, LID = {}, LIDBODY = {}, PICK = [];
 
 const MAT_OPTS = {steel:{metalness:.75, roughness:.3}, rail:{metalness:.7, roughness:.35}, door:{metalness:.6, roughness:.28}, landing:{metalness:.55, roughness:.35},
   motor:{metalness:.3, roughness:.45}, at40:{roughness:.45}, kit:{roughness:.4, emissive:0x3a2e00}, light:{emissive:0xfff2b0, emissiveIntensity:.9},
@@ -223,11 +241,13 @@ function buildScene(S){
     MATS[k] = new THREE.MeshStandardMaterial(Object.assign({color:new THREE.Color(hex).convertSRGBToLinear(), roughness:.8, metalness:.05}, MAT_OPTS[k] || {}));
     if (S.struct.includes(k)) STRUCT.push(MATS[k]);
   }
+  for (const [k, L] of Object.entries(S.lids || {})) LIDBODY[L.body] = k;
   for (const [name, b] of Object.entries(S.bodies)) {
     const g = new THREE.Group(); g.position.set(...b.start); scene.add(g); BODY[name] = g;
     for (const s of b.shapes) {
       let geo;
       if (s.t === 'box') geo = new THREE.BoxGeometry(...s.s);
+      else if (s.t === 'sph') geo = new THREE.SphereGeometry(s.r, 10, 8);
       else { geo = new THREE.CylinderGeometry(s.r, s.r, s.h, 36); if (s.a === 'z') geo.rotateX(Math.PI/2); if (s.a === 'x') geo.rotateZ(Math.PI/2); }
       const m = new THREE.Mesh(geo, MATS[s.c]); m.position.set(...s.p);
       if (s.q) m.quaternion.set(s.q[1], s.q[2], s.q[3], s.q[0]);
@@ -236,8 +256,13 @@ function buildScene(S){
       m.userData.base = MATS[s.c];
       g.add(m);
       if (s.tag) TAG[s.tag] = m;
+      if (s.k) m.userData.box = s.k;
+      if (LIDBODY[name]) m.userData.box = LIDBODY[name];
+      PICK.push(m);
     }
   }
+  // boxes that open: lid body, hinge axis (the lid's own frame starts unrotated) and open angle
+  for (const [k, L] of Object.entries(S.lids || {})) LID[k] = {g: BODY[L.body], ax: V3(...{x:[1,0,0], y:[0,1,0], z:[0,0,1]}[L.axis]), angle: L.angle, cur: 0, target: 0, label: L.label};
   // car interior light rides with the car
   const carLight = new THREE.PointLight(0xfff6e8, 0.6, 3.5); carLight.position.set(0.4, 2.1, -0.1); BODY.car.add(carLight);
   // ropes: 4 hoist ropes, governor rope, travel cable (tubes rebuilt each frame from the bodies' poses)
@@ -271,24 +296,21 @@ function updateRopes(){
   // governor rope: endless loop over the governor sheave and the pit tension pulley, clamped to the car's safety lever
   const arm = V3(car.x + G.GOV_ARM[0], car.y + G.GOV_ARM[1], G.GOV_ARM[2]);
   tube(ropes.gov.m, [arm, ...arc(G.GOV, G.GOV_R, Math.PI, 0, G.GOV[2], 24), ...arc(G.GOV_PIT, G.GOV_R, 0, -Math.PI, G.GOV_PIT[2], 24), arm.clone()], 0.0045);
-  // travel cable: inextensible flat cable hanging in a U from the car underside to the hoistway mid-wall point
+  // travel cable: inextensible flat cable hanging in a U from the car underside to the mid-hoistway junction box
   const hook = TAG.travel_hook.getWorldPosition(new THREE.Vector3());
-  const yFix = (G.TOP + G.PIT)/2, xf = G.HX0 + 0.06, z = hook.z, rr = (hook.x - xf)/2, L = yFix - 2*(G.PIT + 0.35) + 2*rr;
+  const yFix = G.TRAVEL_FIX[1], xf = G.TRAVEL_FIX[0], z = hook.z, rr = (hook.x - xf)/2, L = yFix - 2*(G.PIT + 0.35) + 2*rr;
   const yb = (hook.y + yFix - L)/2 + rr;
   tube(ropes.travel.m, [hook, V3(hook.x, yb, z), ...arc([(hook.x + xf)/2, yb], rr, 0, -Math.PI, z, 16), V3(xf, yFix, z)], 0.012);
 }
-/* kit links: solid = cable, dashed = radio to the base unit */
-const wireMat = new THREE.LineBasicMaterial({color:0xb38f00});
+/* kit radio links to the base unit (the kit's cables are real shapes in the model) */
 const radioMat = new THREE.LineDashedMaterial({color:0xd9a800, dashSize:0.18, gapSize:0.12});
-let KIT_WIRED = [], KIT_RADIO = [];
+let KIT_RADIO = [];
 function buildKitLinks(){
   const mk = m => { const l = new THREE.Line(new THREE.BufferGeometry(), m); scene.add(l); return l; };
-  KIT_WIRED = [['kit_base','kit_tap'], ['kit_base','kit_clamp'], ['kit_car','kit_clamp_door'], ['kit_car','kit_acc_car'], ['kit_car','kit_acc_door']].filter(([a, b]) => TAG[a] && TAG[b]).map(([a, b]) => ({a:TAG[a], b:TAG[b], l:mk(wireMat)}));
-  KIT_RADIO = ['kit_car','kit_cw','kit_pit'].filter(a => TAG[a]).map(a => ({a:TAG[a], l:mk(radioMat)}));
+  KIT_RADIO = ['kit_car','kit_cw','kit_pit','kit_acc_door'].filter(a => TAG[a]).map(a => ({a:TAG[a], l:mk(radioMat)}));
 }
 function updateKitLinks(now){
   const P = o => o.getWorldPosition(new THREE.Vector3());
-  KIT_WIRED.forEach(k => k.l.geometry.setFromPoints([P(k.a), P(k.b)]));
   const H = P(TAG.kit_base_ant).add(V3(0, 0.1, 0));
   KIT_RADIO.forEach(k => { k.l.geometry.setFromPoints([P(k.a), H]); k.l.computeLineDistances(); });
   radioMat.dashOffset = -(now/1000) * 0.6;
@@ -297,7 +319,7 @@ function updateKitLinks(now){
 const LABELS = [
   ['Motor', 'motor', ''], ['Tambor de freno', 'drum', 'brake'], ['Imán de freno', 'brake_magnet', 'brake'], ['Travesaño del chasis', 'crosshead', ''], ['Riel guía', 'car_rail', ''], ['Zapata de freno', 'shoe_a', 'brake'], ['Polea de tracción', 'sheave', ''], ['Reductor a sin fin', 'gearbox', ''],
   ['Polea de desvío', 'defl', ''], ['Limitador de velocidad', 'gov', ''], ['Polea tensora del limitador', 'gov_pit', ''], ['Amortiguadores', 'buffer_car', ''],
-  ['Controlador', 'controller', ''], ['Contrapeso', 'cw', ''], ['SIDOOR AT40', 'at40', ''], ['Motor SIDOOR M3', 'm3', ''], ['Polea de correa', 'pulley', 'belt'],
+  ['Tablero de control', 'controller', ''], ['Caja de inspección', 'car_jb', ''], ['Contrapeso', 'cw', ''], ['SIDOOR AT40', 'at40', ''], ['Motor SIDOOR M3', 'm3', ''], ['Polea de correa', 'pulley', 'belt'],
   ['Rodillos', 'roller1', 'rollers'], ['Colgador', 'hanger', 'hanger'], ['Guiadores', 'guide1', 'guides'], ['Umbral piso 3', 'sill3', 'sill'], ['Cerrador piso 3', 'closer3', 'closer'],
   ['Base madre (kit)', 'kit_base_ant', 'k'], ['Módulo controlador (kit)', 'kit_tap', 'k'], ['Pinza tracción (kit)', 'kit_clamp', 'k'], ['Módulo cabina (kit)', 'kit_car', 'k'],
   ['Acelerómetro cabina (kit)', 'kit_acc_car', 'k'], ['Pinza puerta (kit)', 'kit_clamp_door', 'k'], ['Acelerómetro puerta (kit)', 'kit_acc_door', 'k'],
@@ -323,6 +345,8 @@ const CAMS = {
   shaft: () => ({pos:[16, G.TOP/2 + 3, 24], tgt:[0.4, G.TOP/2, 0]})
 };
 function setCam(mode, y){
+  if (mode === 'fp') { camMode = mode; document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === mode))); fpEnter(); return; }
+  fpExit();
   camMode = mode; const c = CAMS[mode](y || 0);
   cam.position.set(...c.pos); ctl.target.set(...c.tgt);
   document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === mode)));
@@ -363,7 +387,77 @@ function placeBodies(S, tt){
     const k = w < 0.5 ? i0 : i1;     // rotations: nearest Chrono frame (the rotor turns up to ~2 rad per frame)
     g.quaternion.set(comp(P[4], k), comp(P[5], k), comp(P[6], k), comp(P[3], k)).normalize();
   }
+  for (const L of Object.values(LID)) if (L.cur) L.g.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(L.ax, L.cur));
 }
+function moveLids(dt){
+  for (const L of Object.values(LID)) { const d = L.target - L.cur; if (d) L.cur += Math.sign(d) * Math.min(Math.abs(d), 1.6 * dt); }
+}
+function setLid(k, open){ LID[k].target = open ? LID[k].angle : 0; const cb = $('lid-' + k); if (cb) cb.checked = open; syncLidsAll(); }
+function syncLidsAll(){ const any = Object.values(LID).some(L => L.target); $('lids-all').textContent = any ? 'Cerrar todas' : 'Abrir todas'; }
+function buildLidUI(){
+  $('lids').innerHTML = Object.entries(LID).map(([k, L]) => `<label><input type="checkbox" id="lid-${esc(k)}">${esc(L.label)}</label>`).join('');
+  for (const k of Object.keys(LID)) $('lid-' + k).addEventListener('change', e => setLid(k, e.target.checked));
+  $('lids-all').addEventListener('click', () => { const open = !Object.values(LID).some(L => L.target); Object.keys(LID).forEach(k => setLid(k, open)); });
+  const T = D.terminals || [];
+  $('x1-sum').textContent = `Bornera X1 del tablero: ${T.length} bornes, ${T.filter(t => t.kit).length} los lee el kit`;
+  $('x1').innerHTML = T.map(t => `<tr class="${t.kit ? 'k' : ''}"><td>${esc(t.t)}</td><td>${esc(t.what)}${t.kit ? ' · <b>kit</b>' : ''}</td></tr>`).join('');
+}
+/* click on a box (not a drag) opens or closes it */
+const ray = new THREE.Raycaster(); let downXY = null;
+canvas.addEventListener('pointerdown', e => { downXY = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', e => {
+  if (!downXY || Math.hypot(e.clientX - downXY[0], e.clientY - downXY[1]) > 5) return;
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera({x: (e.clientX - r.left) / r.width * 2 - 1, y: -(e.clientY - r.top) / r.height * 2 + 1}, cam);
+  const shown = h => { const m = h.object.material; if (!STRUCT.includes(m)) return true; if (m.opacity <= 0.5) return false;
+    return !(m.clippingPlanes || []).some(pl => pl.distanceToPoint(h.point) < 0); };
+  const hit = ray.intersectObjects(PICK, false).find(shown);
+  const k = hit && hit.object.userData.box;
+  if (k && LID[k]) setLid(k, !LID[k].target);
+});
+
+/* first person in the machine room: walk with WASD/arrows, drag to look; walls and equipment stop you */
+const FP = {on:false, yaw:0, pitch:0, keys:{}, prev:null};
+function fpBlocks(){
+  const [x0, x1, z0, z1] = G.MR_IN, rad = 0.25;
+  return {room:[x0 + rad, x1 - rad, z0 + rad, z1 - rad], boxes:[[G.SHEAVE[0] - 0.55, G.ROTOR[0] + 0.55, G.SHEAVE[2] - 0.6, G.MOTOR_Z + 0.5], [x0, x0 + 0.3 + rad, -1.35 - rad, -0.55 + rad], [G.GOV[0] - 0.25 - rad, G.GOV[0] + 0.3 + rad, G.GOV[2] - 0.25 - rad, G.GOV[2] + 0.2 + rad]]};
+}
+function fpEnter(){
+  FP.on = true; FP.prev = {cut: $('cut').value, xr: $('xr').value};
+  $('cut').value = 'none'; $('xr').value = 0; applyView();
+  ctl.enabled = false; $('fphelp').hidden = false;
+  cam.position.set(G.MR_DOOR[0], G.MR + 1.65, G.MR_DOOR[1] - 0.35); FP.yaw = Math.PI * 1.22; FP.pitch = -0.15; fpLook();
+}
+function fpExit(){
+  if (!FP.on) return; FP.on = false; ctl.enabled = true; $('fphelp').hidden = true;
+  $('cut').value = FP.prev.cut; $('xr').value = FP.prev.xr; applyView();
+}
+function fpLook(){
+  const d = V3(Math.sin(FP.yaw) * Math.cos(FP.pitch), Math.sin(FP.pitch), Math.cos(FP.yaw) * Math.cos(FP.pitch));
+  cam.lookAt(cam.position.clone().add(d)); ctl.target.copy(cam.position).add(d);
+}
+function fpMove(dt){
+  const k = FP.keys, sp = (k.ShiftLeft || k.ShiftRight ? 2.6 : 1.2) * dt;
+  if (k.ArrowLeft) FP.yaw += 1.6 * dt; if (k.ArrowRight) FP.yaw -= 1.6 * dt;
+  const f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+  if (f || s) {
+    const fx = Math.sin(FP.yaw), fz = Math.cos(FP.yaw), B = fpBlocks();
+    const nx = cam.position.x + (fx * f - fz * s) * sp, nz = cam.position.z + (fz * f + fx * s) * sp;
+    const free = (x, z) => x > B.room[0] && x < B.room[1] && z > B.room[2] && z < B.room[3] && !B.boxes.some(b => x > b[0] && x < b[1] && z > b[2] && z < b[3]);
+    if (free(nx, cam.position.z)) cam.position.x = nx;
+    if (free(cam.position.x, nz)) cam.position.z = nz;
+  }
+  fpLook();
+}
+let fpDrag = null;
+canvas.addEventListener('pointerdown', e => { if (FP.on) fpDrag = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { fpDrag = null; });
+addEventListener('pointermove', e => {
+  if (!FP.on || !fpDrag) return;
+  FP.yaw -= (e.clientX - fpDrag[0]) * 0.005; FP.pitch = Math.max(-1.4, Math.min(1.4, FP.pitch - (e.clientY - fpDrag[1]) * 0.005)); fpDrag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', e => { if (!FP.on || e.target.closest('select,input')) return; FP.keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+addEventListener('keyup', e => { FP.keys[e.code] = false; });
 function rotorRpm(S, tt){
   const P = S.poses.rotor; if (!P) return 0;
   const i = idx(S, tt), j = Math.max(0, i - 1);
@@ -378,8 +472,10 @@ function frame(now){
   if (playing) { t += dt * speed; if (t > dur(S)) t = 0; }
   $('scrub').value = Math.round(t / dur(S) * 1000);
   const r = row(S, t), w = r.slice(C.w);
+  moveLids(dt);
   placeBodies(S, t);
   updateRopes(); updateKitLinks(now);
+  if (FP.on) fpMove(dt);
   const y = BODY.car.position.y, x = BODY.door.position.x;
   if (camMode === 'car' || camMode === 'door') { const dy = y - lastCarY; cam.position.y += dy; ctl.target.y += dy; }
   lastCarY = y;
@@ -405,7 +501,7 @@ function frame(now){
     for (let k = 0; k < 8 && placed.some(o => Math.abs(o.x - l.x) < (o.w + l.w)/2 + 4 && Math.abs(o.y - l.y) < 24); k++) l.y += 24;
     placed.push(l); l.el.style.left = l.x + 'px'; l.el.style.top = l.y + 'px';
   });
-  ctl.update();
+  if (!FP.on) ctl.update();
   if (renderer) renderer.render(scene, cam);
   drawHead(t);
   requestAnimationFrame(frame);
@@ -491,7 +587,7 @@ async function load(key){
 async function boot(){
   const [sc0, rs] = await Promise.all([fetch('scene.json').then(r => r.json()), fetch('results.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
   D = sc0; R = rs && rs.table && rs.table['guide_wear@0.15'] ? rs : null;
-  buildScene(D); buildKitLinks(); buildLabels();
+  buildScene(D); buildKitLinks(); buildLabels(); buildLidUI();
   await load('healthy');
   $('sc').innerHTML = D.scenarios.map((s, i) => `<option value="${i}">${esc(s.label)}${s.severity ? ' · avanzada' : ''}</option>`).join('');
   $('wires').innerHTML = D.wires.map(k => `<span><i id="w-${k}"></i>${esc(WIRE_ES[k] || k)}</span>`).join('');

@@ -25,6 +25,17 @@ def geo_dict():
     return {k: v for k, v in vars(GEO).items() if k.isupper() and isinstance(v, (int, float, tuple))}
 
 
+def lid_dict(p):
+    """Boxes that open: lid body, hinge axis and open angle, so the viewer can swing them like Chrono does."""
+    return {k: dict(body=L["body"].GetName(), axis=L["axis"], angle=round(L["angle"], 4), label=L["label"], parent=L["parent"])
+            for k, L in p.lids.items()}
+
+
+def terminal_list():
+    from elevsim.wiring import TERMINALS
+    return [dict(t=t, what=w, kit=k) for t, w, _, k in TERMINALS]
+
+
 def record(run, dest):
     """Run one trip and keep every 10th physics step (1 ms steps -> 100 Hz)."""
     p = run.plant
@@ -69,7 +80,7 @@ def main(out_dir):
                 struct=sorted(GEO.STRUCT),
                 colors={k: "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in v) for k, v in GEO.COL.items()},
                 geo=geo_dict(),
-                wires=WIRES, rate=RATE)
+                wires=WIRES, rate=RATE, lids=lid_dict(p), terminals=terminal_list())
         rec, frames = record(run, 3)
         K, tr = rec["kit"], rec["trace"]
         t0 = frames[0][0]
