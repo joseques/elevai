@@ -45,13 +45,16 @@ class Ropes:
         self.S2, self.D2 = (-S[2], S[1]), (-D[2], D[1])
         self.alpha = _ext_tangent_cw(self.S2, GEO.SHEAVE_R, self.D2, GEO.DEFL_R)
         # travelling cable: from the hook under the car platform (geometry: "travel_hook") down in a U loop
-        # and up to a clamp on the left hoistway wall at mid height
+        # and up to its fixed end in the junction box on the left hoistway wall at mid travel, where the
+        # cable from the controller comes down the wall (geometry.TRAVEL_FIX and its box, wiring.py)
         x0, z0 = GEO.CAR_X - GEO.CAR_W / 2, GEO.CAR_FRONT - GEO.CAR_D
         self.trav_car = (x0 + 0.2, -0.43, z0 + 0.15)                          # car-local, bottom of the hook
-        self.trav_fix = (GEO.HX0 + 0.08, GEO.FLOORS * GEO.FH / 2 + 1.0, z0 + 0.15)
-        clamp = chrono.ChVisualShapeBox(0.16, 0.12, 0.1); clamp.SetColor(chrono.ChColor(0.17, 0.18, 0.2))
-        f = self.trav_fix
-        plant.ground.AddVisualShape(clamp, chrono.ChFramed(V(f[0] - 0.0, f[1] + 0.04, f[2]), chrono.QUNIT))
+        fix = getattr(GEO, "TRAVEL_FIX", None)
+        if fix is None:      # older geometry without the junction box: same point, with a box drawn here
+            fix = (GEO.HX0 + 0.11, (GEO.TOP + GEO.PIT) / 2 - 0.03, -0.4)
+            box = chrono.ChVisualShapeBox(0.12, 0.3, 0.25); box.SetColor(chrono.ChColor(0.55, 0.57, 0.6))
+            plant.ground.AddVisualShape(box, chrono.ChFramed(V(GEO.HX0 + 0.06, fix[1] + 0.12, fix[2]), chrono.QUNIT))
+        self.trav_fix = tuple(fix)
         r_loop = math.hypot(self.trav_fix[0] - self.trav_car[0], self.trav_fix[2] - self.trav_car[2]) / 2
         self.trav_len = self.trav_fix[1] + self.trav_car[1] - 2 * (GEO.PIT + 0.35 + r_loop) + math.pi * r_loop
         self.paths = []                                # (colour index, radius) per path
