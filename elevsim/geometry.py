@@ -76,38 +76,6 @@ COL = dict(concrete=_c(0xa9a59d), slab=_c(0x8d8880), block=_c(0xe3ddd2), earth=_
 STRUCT = {"concrete", "slab", "block", "earth", "corridor", "tile", "frame", "vent", "light", "wood"}
 
 
-# Chrono window only (the web exporter ignores these): x-ray opacity for the building and a slice plane.
-# slice = (axis, value, side): the building is cut by the plane axis = value and the part on side
-# (+1 above, -1 below) is not drawn; boxes that cross the plane are trimmed to it.
-VIEW = dict(xray=1.0, slice=None)
-
-
-def _clip_box(size, pos):
-    """Trim a building box to the slice plane; returns (size, pos) or None when it lies wholly beyond."""
-    ax, val, side = VIEW["slice"]
-    i = "xyz".index(ax)
-    lo, hi = pos[i] - size[i] / 2, pos[i] + size[i] / 2
-    if side > 0:
-        if lo >= val:
-            return None
-        hi = min(hi, val)
-    else:
-        if hi <= val:
-            return None
-        lo = max(lo, val)
-    size, pos = list(size), list(pos)
-    size[i], pos[i] = hi - lo, (hi + lo) / 2
-    return tuple(size), tuple(pos)
-
-
-def _hidden(rec, pos):
-    if rec["c"] not in STRUCT or VIEW["slice"] is None:
-        return False
-    ax, val, side = VIEW["slice"]
-    i = "xyz".index(ax)
-    return (pos[i] - val) * side > 0
-
-
 class Visuals:
     """Adds Chrono visual shapes to bodies and keeps a plain record of them for the web exporter."""
 
@@ -118,35 +86,16 @@ class Visuals:
         p0 = body.GetPos()
         local = chrono.ChVector3d(pos[0] - p0.x, pos[1] - p0.y, pos[2] - p0.z)
         shape.SetColor(chrono.ChColor(*COL[rec["c"]]))
-        if rec["c"] in STRUCT and VIEW["xray"] < 1.0:
-            shape.GetMaterial(0).SetOpacity(VIEW["xray"])
-        if not _hidden(rec, pos):
-            body.AddVisualShape(shape, chrono.ChFramed(local, rot))
+        body.AddVisualShape(shape, chrono.ChFramed(local, rot))
         rec["p"] = [round(local.x, 4), round(local.y, 4), round(local.z, 4)]
         self.shapes.setdefault(name, []).append(rec)
 
     def box(self, body, name, size, pos, color, tag=None, rot=None):
-        if VIEW["slice"] is not None and color in STRUCT and rot is None:
-            cut = _clip_box(size, pos)
-            if cut is None:
-                return
-            if cut[0] != tuple(size):
-                self._cut(body, cut[0], cut[1], color)
-                return
         sh = chrono.ChVisualShapeBox(*size)
         rec = dict(t="box", s=[round(v, 4) for v in size], c=color, tag=tag)
         if rot is not None:
             rec["q"] = [round(v, 6) for v in (rot.e0, rot.e1, rot.e2, rot.e3)]
         self._add(body, name, sh, rec, pos, rot if rot is not None else chrono.QUNIT)
-
-    def _cut(self, body, size, pos, color):
-        """A trimmed building box: Chrono window only, not recorded for the exporter."""
-        sh = chrono.ChVisualShapeBox(*size)
-        sh.SetColor(chrono.ChColor(*COL[color]))
-        if VIEW["xray"] < 1.0:
-            sh.GetMaterial(0).SetOpacity(VIEW["xray"])
-        p0 = body.GetPos()
-        body.AddVisualShape(sh, chrono.ChFramed(chrono.ChVector3d(pos[0] - p0.x, pos[1] - p0.y, pos[2] - p0.z), chrono.QUNIT))
 
     def cyl(self, body, name, r, h, pos, axis, color, tag=None):
         """Cylinder of radius r and length h along axis 'x', 'y' or 'z' (Chrono cylinders run along local z)."""

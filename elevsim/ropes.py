@@ -44,8 +44,14 @@ class Ropes:
         # sheave and deflector turn about x: work in the (u, y) plane with u = -z (car side = small u)
         self.S2, self.D2 = (-S[2], S[1]), (-D[2], D[1])
         self.alpha = _ext_tangent_cw(self.S2, GEO.SHEAVE_R, self.D2, GEO.DEFL_R)
-        self.trav_fix = (GEO.HX1 - 0.1, GEO.FLOORS * GEO.FH / 2 + 1.0, 0.5)   # clamp on the side wall, mid hoistway
-        self.trav_car = (GEO.CAR_X + 0.8, -0.4, 0.5)                          # car-local, under the safety plank
+        # travelling cable: from the hook under the car platform (geometry: "travel_hook") down in a U loop
+        # and up to a clamp on the left hoistway wall at mid height
+        x0, z0 = GEO.CAR_X - GEO.CAR_W / 2, GEO.CAR_FRONT - GEO.CAR_D
+        self.trav_car = (x0 + 0.2, -0.43, z0 + 0.15)                          # car-local, bottom of the hook
+        self.trav_fix = (GEO.HX0 + 0.08, GEO.FLOORS * GEO.FH / 2 + 1.0, z0 + 0.15)
+        clamp = chrono.ChVisualShapeBox(0.16, 0.12, 0.1); clamp.SetColor(chrono.ChColor(0.17, 0.18, 0.2))
+        f = self.trav_fix
+        plant.ground.AddVisualShape(clamp, chrono.ChFramed(V(f[0] - 0.0, f[1] + 0.04, f[2]), chrono.QUNIT))
         r_loop = math.hypot(self.trav_fix[0] - self.trav_car[0], self.trav_fix[2] - self.trav_car[2]) / 2
         self.trav_len = self.trav_fix[1] + self.trav_car[1] - 2 * (GEO.PIT + 0.35 + r_loop) + math.pi * r_loop
         self.paths = []                                # (colour index, radius) per path
