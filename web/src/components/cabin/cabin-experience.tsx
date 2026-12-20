@@ -44,7 +44,11 @@ function innerCanScroll(target: EventTarget | null, dy: number) {
   return false;
 }
 
-export function CabinExperience() {
+/**
+ * `panelOnlyAtStart`: la botonera se ve sólo en el piso 6 (portada). Al salir se esconde y la cabina
+ * ocupa toda la pantalla; vuelve cuando regresás al 6.
+ */
+export function CabinExperience({ panelOnlyAtStart = false }: { panelOnlyAtStart?: boolean }) {
   const [current, setCurrent] = useState(0); // piso cuyo palier está detrás de la puerta
   const [display, setDisplay] = useState(0); // piso que muestra el display
   const [target, setTarget] = useState<number | null>(null); // botón iluminado
@@ -185,6 +189,7 @@ export function CabinExperience() {
   }, [goTo]);
 
   const floor = cabinFloors[current];
+  const panelShown = !panelOnlyAtStart || (current === 0 && !moving);
 
   return (
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-[#0b0b0c] md:flex-row">
@@ -229,21 +234,32 @@ export function CabinExperience() {
             aria-hidden
           >
             <Lantern on={moving && dir < 0} up />
+            <span className="grid h-5 min-w-8 place-items-center rounded-sm border border-black/40 bg-black/80 px-1.5 font-mono text-xs font-bold text-primary [text-shadow:0_0_8px_rgba(255,181,71,0.8)]">
+              {cabinFloors[display].label}
+            </span>
             <Lantern on={moving && dir > 0} />
             <span key={arrived} className="absolute inset-0 -m-2 rounded-full bg-primary/40 opacity-0 blur-md motion-safe:animate-[ping_0.9s_ease-out_1]" />
           </div>
         )}
       </div>
 
-      <CarPanel
-        floors={cabinFloors}
-        display={display}
-        current={current}
-        target={target}
-        moving={moving}
-        dir={dir}
-        onSelect={goTo}
-      />
+      <div
+        className={cn(
+          "shrink-0 overflow-hidden transition-[width,max-height] duration-700 ease-in-out motion-reduce:transition-none md:max-h-none",
+          panelShown ? "max-h-64 md:w-[340px]" : "max-h-0 md:w-0"
+        )}
+        inert={!panelShown}
+      >
+        <CarPanel
+          floors={cabinFloors}
+          display={display}
+          current={current}
+          target={target}
+          moving={moving}
+          dir={dir}
+          onSelect={goTo}
+        />
+      </div>
     </div>
   );
 }

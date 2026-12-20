@@ -37,7 +37,7 @@ export function CarPanel({
       aria-label="Pisos"
       className={cn(
         "relative z-10 flex shrink-0 flex-col border-black/50 shadow-[0_0_40px_rgba(0,0,0,0.6)]",
-        "h-auto w-full border-t md:h-full md:w-[340px] md:border-t-0 md:border-l",
+        "h-auto w-full border-t md:h-full md:w-[340px] md:min-w-[340px] md:border-t-0 md:border-l",
         steel,
         brushed
       )}
