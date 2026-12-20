@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulador de puerta de ascensor</title>
+<meta name="claude:search" content="Visor 3D de un ascensor completo simulado con Project Chrono: máquina de tracción, cables, cabina, contrapeso, freno y la puerta SIDOOR AT40 montada en la cabina, con un kit externo que mide corriente, vibración y señales del controlador. Se elige un escenario sano o con falla y se ve el viaje y la puerta en tiempo real junto a sus curvas. Una segunda vista muestra las corridas y qué tan bien detecta cada sensor cada falla. Parecido a un gemelo digital o un panel de mantenimiento predictivo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e5e0,#16181b);--panel:light-dark(#f6f5f2,#202327);--ink:light-dark(#15171a,#eceae6);--mute:light-dark(#5d6168,#9ea3aa);--line:light-dark(#cfccc5,#33373d);--acc:#f5c400;--bad:#e5484d;--cur:light-dark(#1d5fbf,#5aa2ff);--door:light-dark(#0f8a7a,#3fd1bd);--vib:#b07cd8}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Barlow,Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(26px,3.4vw,40px)}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:10px}
+h3{font-size:20px;font-weight:600}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding:18px max(3vw,16px) 12px}
+header p{margin:4px 0 0;color:var(--mute);font-size:15px;max-width:72ch}
+nav{display:flex;gap:6px}
+nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+nav a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.view{display:none}.view.on{display:block}
+#live{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;padding:0 max(3vw,16px) 20px}
+@media(max-width:860px){#live{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;height:clamp(380px,62vh,680px);border-radius:14px;overflow:hidden;background:#101215}
+#stage canvas{display:block;width:100%;height:100%}
+#labels{position:absolute;inset:0;pointer-events:none}
+#labels span{position:absolute;transform:translate(-50%,-120%);font:600 13px/1.2 Inter,sans-serif;color:#f4f2ee;background:rgba(16,18,21,.72);padding:3px 7px;border-radius:6px;white-space:nowrap}
+#labels span.k{color:#16181b;background:var(--acc)}
+#labels span.b{background:var(--bad)}
+#hud{position:absolute;left:12px;top:12px;display:flex;gap:8px;flex-wrap:wrap}
+#hud b{font:700 13px/1 Inter;color:#f4f2ee;background:rgba(16,18,21,.72);padding:7px 10px;border-radius:8px}
+#cams{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:end}
+#cams button{min-height:40px;background:rgba(16,18,21,.78);color:#f4f2ee;border-color:#3a3e45;font-size:14px}
+#cams button[aria-pressed=true]{background:var(--acc);color:#16181b;border-color:var(--acc)}
+aside{background:var(--panel);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px}
+label,.lab{font-size:14px;color:var(--mute);display:block;margin-bottom:4px}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+select{width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row select{flex:1}
+button{cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);color:#16181b;border-color:var(--acc);min-width:110px}
+input[type=range]{width:100%;accent-color:var(--acc);height:44px}
+.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.read div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.read small{display:block;color:var(--mute);font-size:13px}
+.read strong{font:700 21px/1.1 Barlow,sans-serif}
+.wires{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;font-size:14px}
+.wires span{display:flex;align-items:center;gap:8px}
+.wires i{width:12px;height:12px;border-radius:50%;background:var(--line);flex:none}
+.wires i.on{background:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 30%,transparent)}
+.note{font-size:14px;color:var(--mute);margin:0}
+#charts{grid-column:1/-1;background:var(--panel);border-radius:14px;padding:12px 14px}
+#charts canvas{display:block;width:100%;height:300px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+#runs{padding:4px max(3vw,16px) 40px;max-width:1240px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0 22px}
+.figs div{background:var(--panel);border-radius:12px;padding:12px 14px}
+.figs strong{font:700 34px/1 Barlow,sans-serif;display:block}
+.figs small{color:var(--mute);font-size:14px}
+.part{font:700 15px/1 Inter;margin:22px 0 10px;color:var(--mute)}
+.faults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:12px}
+.fault{background:var(--panel);border-radius:14px;padding:14px 16px}
+.fault p{margin:2px 0 10px;color:var(--mute);font-size:14px}
+.sev{display:grid;grid-template-columns:78px minmax(0,1fr);gap:4px 10px;align-items:center;margin-bottom:8px}
+.sev>span{font-size:14px;font-weight:600}
+.bars{display:grid;gap:3px}
+.bar{display:grid;grid-template-columns:92px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px}
+.bar em{font-style:normal;color:var(--mute)}
+.bar div{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}
+.bar div i{display:block;height:100%;border-radius:6px}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.k-signals{background:#8b8f96}.k-current{background:var(--cur)}.k-vibration{background:var(--vib)}.k-fused{background:var(--acc)}
+#wait{padding:30px max(3vw,16px);color:var(--mute)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Ascensor completo, simulado en Chrono</h1>
+    <p>Máquina de tracción, cables elásticos, cabina, contrapeso y freno, con la puerta SIDOOR AT40 montada en la cabina. El kit externo (amarillo) solo escucha: dos pinzas de corriente, dos acelerómetros y los cables del controlador.</p>
+  </div>
+  <nav><a href="#vivo" id="t-vivo">En vivo</a><a href="#corridas" id="t-corridas">Corridas</a></nav>
+</header>
+<p id="wait">Cargando la simulación…</p>
+
+<section id="v-vivo" class="view">
+  <div id="live">
+    <div id="stage"><canvas id="gl"></canvas><div id="labels"></div>
+      <div id="hud"><b id="h-floor">Piso 0</b><b id="h-state">Detenido</b><b id="h-time">0,0 s</b></div>
+      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="shaft" aria-pressed="false">Pozo completo</button></div>
+    </div>
+    <aside>
+      <div>
+        <label for="sc">Escenario</label>
+        <select id="sc"></select>
+        <p class="note" id="sc-note"></p>
+      </div>
+      <div class="row">
+        <button class="pri" id="play">Pausa</button>
+        <select id="spd" aria-label="Velocidad"><option value="1">Tiempo real</option><option value="0.25">Lento ×0,25</option><option value="3">Rápido ×3</option></select>
+      </div>
+      <div><label for="scrub">Momento del viaje</label><input type="range" id="scrub" min="0" max="1000" value="0"></div>
+      <div class="read">
+        <div><small>Altura de cabina</small><strong id="r-y">0,00 m</strong></div>
+        <div><small>Velocidad de cabina</small><strong id="r-v">0,00 m/s</strong></div>
+        <div><small>Corriente motor de tracción</small><strong id="r-ih">0,0 A</strong></div>
+        <div><small>Corriente motor de puerta</small><strong id="r-id">0,00 A</strong></div>
+        <div><small>Cables lado cabina</small><strong id="r-tc">0 N</strong></div>
+        <div><small>Apertura de puerta</small><strong id="r-x">0 mm</strong></div>
+      </div>
+      <div>
+        <span class="lab">Cables del controlador que escucha el kit</span>
+        <div class="wires" id="wires"></div>
+      </div>
+      <p class="note">Reproduce un viaje del piso 0 al 3 con dos pasajeros, y el ciclo de puerta al llegar, tal como lo calculó Chrono (100 muestras por segundo). Arrastrá para girar, rueda para acercar.</p>
+    </aside>
+    <div id="charts">
+      <div class="legend"><span><i style="background:var(--cur)"></i>Corriente de tracción</span><span><i style="background:var(--door)"></i>Corriente de puerta</span><span><i style="background:#8b8f96"></i>Mismo viaje, ascensor sano</span><span><i style="background:var(--vib)"></i>Vibración cabina y puerta</span></div>
+      <canvas id="ch"></canvas>
+    </div>
+  </div>
+</section>
+
+<section id="v-corridas" class="view">
+  <div id="runs"></div>
+</section>
+
+<script src="lib/three.min.js"></script>
+<script src="lib/OrbitControls.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d=2) => n.toLocaleString('es-AR', {minimumFractionDigits:d, maximumFractionDigits:d});
+const WIRE_ES = {dir_up:'Subir', dir_down:'Bajar', brake_release:'Freno liberado', door_zone:'Zona de puerta (imán)', cmd_open:'Orden abrir', cmd_close:'Orden cerrar', door_opened:'Fin de apertura', door_closed:'Contacto cerrada', light_curtain:'Cortina de luz'};
+const NOTES = {
+  healthy:'Todo en buen estado. Es la referencia gris de los gráficos.',
+  guide_wear:'Guiadores de cabina gastados: más rozamiento y golpes contra el riel mientras viaja.',
+  brake_drag:'El freno no se libera del todo y roza el tambor durante el viaje.',
+  motor_bearing:'Rodamiento del motor dañado: vibración a una frecuencia propia y algo de freno.',
+  rope_wear:'Cables gastados o estirados: más elásticos, la cabina rebota más al parar.',
+  roller_wear:'Rodillos del colgador de puerta gastados: más rozamiento y golpes.',
+  belt_slack:'La correa de la puerta perdió tensión.',
+  hanger_misalign:'Colgador de puerta desalineado: el rozamiento crece al abrir.',
+  dirty_sill:'Basura en el umbral del piso 3: frena la puerta en los últimos 10 cm, solo en ese piso.',
+  weak_closer:'El cerrador de la puerta de piso 3 perdió fuerza.'
+};
+const BAD = {guide_wear:'guides', brake_drag:'brake', motor_bearing:'motor', rope_wear:'ropes', roller_wear:'rollers', belt_slack:'belt', hanger_misalign:'hanger', dirty_sill:'sill', weak_closer:'closer'};
+const FAULT_ES = {guide_wear:'Guiadores gastados', brake_drag:'Freno que roza', motor_bearing:'Rodamiento del motor', rope_wear:'Cables gastados', roller_wear:'Rodillos de puerta gastados', belt_slack:'Correa de puerta floja', hanger_misalign:'Colgador desalineado', dirty_sill:'Umbral sucio (un piso)', weak_closer:'Cerrador débil (un piso)'};
+const HOIST_F = ['guide_wear','brake_drag','motor_bearing','rope_wear'], DOOR_F = ['roller_wear','belt_slack','hanger_misalign','dirty_sill','weak_closer'];
+const GROUP_ES = {signals:'Solo señales', current:'Solo corriente', vibration:'Solo vibración', fused:'Combinado'};
+const SEV_ES = {'0.15':'Temprana', '0.3':'Media', '0.6':'Avanzada'};
+// row layout from trips.json
+const C = {t:0, y:1, v:2, x:3, ih:4, id:5, ac:6, ad:7, tc:8, tw:9, w:10};
+
+let D, R, sc = 0, t = 0, playing = true, speed = 1, last = performance.now(), camMode = 'car';
+
+function route(){
+  const v = location.hash === '#corridas' ? 'corridas' : 'vivo';
+  for (const k of ['vivo','corridas']) { $('v-'+k).classList.toggle('on', k===v); if (k===v) $('t-'+k).setAttribute('aria-current','page'); else $('t-'+k).removeAttribute('aria-current'); }
+  if (v==='vivo') resize();
+}
+addEventListener('hashchange', route);
+
+/* ---------- 3D ---------- */
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101215);
+scene.fog = new THREE.Fog(0x101215, 16, 40);
+const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 120);
+const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 45; ctl.minDistance = 1.2;
+scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2622, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(5, 30, 9); scene.add(sun);
+
+const M = (c, o={}) => new THREE.MeshStandardMaterial(Object.assign({color:c, roughness:.65, metalness:.15}, o));
+const mat = {
+  wall:M(0x8d8a84,{roughness:.95}), glass:M(0xa9b3bd,{roughness:.9,transparent:true,opacity:.16,depthWrite:false}), slab:M(0x6f6c67,{roughness:.95}),
+  steel:M(0xb9bec4,{metalness:.6,roughness:.35}), door:M(0xc9ccd0,{metalness:.55,roughness:.3}), landing:M(0x9aa3ad,{metalness:.5,roughness:.4}),
+  dark:M(0x2b2e33), car:M(0xd8d3c9), kit:M(0xf5c400,{roughness:.45}), belt:M(0x1d1f22,{roughness:.8}), rail:M(0x55595f,{metalness:.7,roughness:.3}),
+  cw:M(0x4a4f57,{roughness:.7}), motor:M(0x2f5d8a,{roughness:.5}), bad:M(0xe5484d,{emissive:0x5a0b0d,roughness:.5})
+};
+const box = (w,h,d,m,x=0,y=0,z=0,parent=scene) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m); o.position.set(x,y,z); parent.add(o); return o; };
+const cyl = (r,h,m,x,y,z,parent=scene,axis='z') => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,28), m); if(axis==='z') o.rotation.x = Math.PI/2; if(axis==='x') o.rotation.z = Math.PI/2; o.position.set(x,y,z); parent.add(o); return o; };
+
+const FH = 3.2, FLOORS = 6, W = 0.8, TOP = FLOORS*FH + 1.5, SHEAVE_R = 0.3;
+const SHEAVE_X = 1.25, CW_X = 2.5, CAR_ROPE_X = 0.4;
+// shaft
+box(4.6, TOP+2.5, 0.2, mat.wall, 1.0, TOP/2, -1.35);
+box(0.2, TOP+2.5, 2.7, mat.wall, -1.4, TOP/2, 0);
+const landings = [];
+for (let f=0; f<FLOORS; f++) {
+  const y = f*FH;
+  box(4.6, 0.25, 1.2, f > 3 ? mat.glass : mat.slab, 1.0, y-0.12, 1.7);
+  box(1.0, 2.3, 0.18, mat.glass, -0.9, y+1.15, 1.05); box(2.8, 2.3, 0.18, mat.glass, 1.8, y+1.15, 1.05);
+  box(4.6, FH-2.3, 0.18, mat.glass, 1.0, y+2.3+(FH-2.3)/2, 1.05);
+  const sill = box(1.7, 0.04, 0.12, mat.rail, 0.4, y+0.02, 0.92);
+  const panel = box(W, 2.2, 0.05, mat.landing, 0, y+1.12, 0.9);
+  const closer = box(0.08, 0.22, 0.08, mat.dark, -0.75, y+2.0, 0.95);
+  landings.push({panel, sill, closer, y});
+}
+box(0.06, TOP, 0.06, mat.rail, -1.2, TOP/2, -0.1); box(0.06, TOP, 0.06, mat.rail, 2.0, TOP/2, -0.1);
+box(0.05, TOP, 0.05, mat.rail, CW_X-0.3, TOP/2, -0.9); box(0.05, TOP, 0.05, mat.rail, CW_X+0.3, TOP/2, -0.9);
+// machine room
+box(4.6, 0.2, 2.7, mat.slab, 1.0, TOP+0.4, 0);
+const sheave = cyl(SHEAVE_R, 0.16, mat.steel, SHEAVE_X, TOP+1.0, -0.4);
+const gearbox = box(0.55, 0.5, 0.45, mat.dark, SHEAVE_X, TOP+0.8, -0.9);
+const motor = cyl(0.2, 0.55, mat.motor, SHEAVE_X+0.62, TOP+0.85, -0.9, scene, 'x');
+cyl(0.16, 0.12, mat.steel, SHEAVE_X+0.35, TOP+0.85, -0.9, scene, 'x');
+const shoeA = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.35, TOP+1.04, -0.9);
+const shoeB = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.35, TOP+0.66, -0.9);
+const hoistClamp = cyl(0.05, 0.07, mat.kit, SHEAVE_X+1.15, TOP+0.75, -0.9, scene, 'x');
+box(0.4, 0.06, 0.06, mat.dark, SHEAVE_X+1.05, TOP+0.75, -0.9);
+box(0.6, 1.0, 0.35, mat.dark, -0.6, TOP+1.0, -1.0);
+const tapBox = box(0.2, 0.14, 0.06, mat.kit, -0.6, TOP+0.9, -0.8);
+// counterweight
+const cw = box(0.5, 1.6, 0.22, mat.cw, CW_X, 0, -0.9);
+// car
+const car = new THREE.Group(); scene.add(car);
+box(2.6, 0.12, 1.9, mat.car, 0.4, 0.0, -0.1, car); box(2.6, 0.08, 1.9, mat.car, 0.4, 2.36, -0.1, car);
+box(0.06, 2.3, 1.9, mat.car, -0.87, 1.18, -0.1, car); box(0.06, 2.3, 1.9, mat.car, 1.67, 1.18, -0.1, car);
+box(2.6, 2.3, 0.06, mat.car, 0.4, 1.18, -1.02, car);
+box(0.45, 2.3, 0.06, mat.car, -0.62, 1.18, 0.82, car); box(1.3, 2.3, 0.06, mat.car, 1.05, 1.18, 0.82, car);
+box(2.9, 0.1, 0.12, mat.dark, 0.4, 2.62, -0.1, car);
+const guides = [box(0.1, 0.14, 0.1, mat.dark, -1.12, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, -1.12, -0.1, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, -0.1, -0.1, car)];
+box(2.0, 0.22, 0.1, mat.dark, 0.6, 2.52, 0.78, car);
+box(1.9, 0.03, 0.06, mat.rail, 0.6, 2.4, 0.83, car);
+cyl(0.08, 0.2, mat.dark, 1.45, 2.78, 0.72, car);
+const dclamp = cyl(0.03, 0.05, mat.kit, 1.45, 2.66, 0.45, car, 'y');
+const pulleys = [cyl(0.05, 0.05, mat.steel, 1.45, 2.52, 0.86, car), cyl(0.05, 0.05, mat.steel, -0.25, 2.52, 0.86, car)];
+const belts = [box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.57, 0.88, car), box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.47, 0.88, car)];
+const door = new THREE.Group(); car.add(door);
+box(W, 2.2, 0.05, mat.door, 0, 1.18, 0.86, door);
+const hanger = box(W, 0.1, 0.04, mat.steel, 0, 2.33, 0.86, door);
+const rollers = [cyl(0.025, 0.03, mat.dark, -0.28, 2.42, 0.86, door), cyl(0.025, 0.03, mat.dark, 0.28, 2.42, 0.86, door)];
+const daccel = box(0.05, 0.03, 0.05, mat.kit, 0.15, 2.36, 0.9, door);
+const kitBox = box(0.32, 0.14, 0.22, mat.kit, 0.1, 2.75, 0.1, car);
+const caccel = box(0.06, 0.04, 0.06, mat.kit, -0.4, 2.7, 0.1, car);
+// ropes (updated every frame)
+const ropeMat = new THREE.LineBasicMaterial({color:0x1b1d20}), ropeBad = new THREE.LineBasicMaterial({color:0xe5484d});
+const ropes = [0,1,2].map(() => { const l = new THREE.Line(new THREE.BufferGeometry(), ropeMat); scene.add(l); return l; });
+const ropeMid = new THREE.Object3D(); scene.add(ropeMid);
+const travelCable = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xf5c400})); scene.add(travelCable);
+
+const LABELS = [
+  ['Máquina de tracción', () => gearbox, '', 'motor'], ['Freno', () => shoeA, 'brake'], ['Pinza tracción (kit)', () => hoistClamp, 'k'],
+  ['Cables del controlador (kit)', () => tapBox, 'k'], ['Contrapeso', () => cw, ''], ['Cables', () => ropeMid, 'ropes'],
+  ['Kit', () => kitBox, 'k'], ['Acelerómetro cabina (kit)', () => caccel, 'k'], ['Pinza puerta (kit)', () => dclamp, 'k'],
+  ['Acelerómetro puerta (kit)', () => daccel, 'k'], ['Guiadores', () => guides[1], 'guides'], ['Rodillos', () => rollers[1], 'rollers'],
+  ['Correa', () => belts[0], 'belt'], ['Colgador', () => hanger, 'hanger'], ['Umbral piso 3', () => landings[3].sill, 'sill'], ['Cerrador piso 3', () => landings[3].closer, 'closer']
+];
+const labelEls = LABELS.map(([txt]) => { const s = document.createElement('span'); s.textContent = txt; $('labels').appendChild(s); return s; });
+
+function setBad(key){
+  const part = BAD[key];
+  const paint = (objs, on, base) => objs.forEach(o => o.material = on ? mat.bad : base);
+  paint(guides, part==='guides', mat.dark); paint([shoeA, shoeB], part==='brake', mat.dark); paint([motor], part==='motor', mat.motor);
+  ropes.forEach(r => r.material = part==='ropes' ? ropeBad : ropeMat);
+  paint(rollers, part==='rollers', mat.dark); paint(belts, part==='belt', mat.belt); paint([hanger], part==='hanger', mat.steel);
+  paint([landings[3].sill], part==='sill', mat.rail); paint([landings[3].closer], part==='closer', mat.dark);
+  LABELS.forEach(([,, k, k2], i) => { const bad = !!k && (k===part || k2===part); labelEls[i].className = k==='k' ? 'k' : (bad ? 'b' : ''); labelEls[i].hidden = !(k==='k' || k==='' || bad); });
+}
+
+const CAMS = {
+  car: y => ({pos:[4.6, y+2.8, 5.4], tgt:[0.5, y+1.4, 0.4]}),
+  machine: () => ({pos:[4.4, TOP+2.8, 3.6], tgt:[1.2, TOP+0.9, -0.6]}),
+  shaft: () => ({pos:[13, TOP*0.55, 15], tgt:[0.8, TOP*0.45, 0]})
+};
+function setCam(mode, y){
+  camMode = mode; const c = CAMS[mode](y || 0);
+  cam.position.set(...c.pos); ctl.target.set(...c.tgt);
+  document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === mode)));
+}
+
+function resize(){
+  const r = $('stage').getBoundingClientRect();
+  if (!r.width) return;
+  renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix();
+  drawChart();
+}
+const ro = new ResizeObserver(resize); ro.observe($('stage'));
+
+/* ---------- playback ---------- */
+const row = (S, tt) => S.rows[Math.max(0, Math.min(S.rows.length-1, Math.round(tt * D.rate)))];
+const dur = S => S.rows[S.rows.length-1][0] + 1.5;
+let lastCarY = 0;
+function frame(now){
+  const dt = Math.min(0.1, (now - last)/1000); last = now;
+  const S = D.scenarios[sc];
+  if (playing) { t += dt * speed; if (t > dur(S)) t = 0; }
+  $('scrub').value = Math.round(t / dur(S) * 1000);
+  const r = row(S, t), w = r.slice(C.w);
+  const y = r[C.y], x = r[C.x];
+  car.position.y = y;
+  const cwY = TOP - 3.0 - y - 0.8;
+  cw.position.y = cwY;
+  sheave.rotation.y = y / SHEAVE_R;
+  motor.rotation.x = y / SHEAVE_R * 45;
+  const lifted = !!w[D.wires.indexOf('brake_release')];
+  shoeA.position.y = TOP + 1.04 + (lifted ? 0.04 : 0); shoeB.position.y = TOP + 0.66 - (lifted ? 0.04 : 0);
+  door.position.x = x;
+  const fl = Math.round(y / FH), atFloor = Math.abs(y - fl*FH) < 0.05;
+  landings.forEach((L, i) => { const on = atFloor && i === fl; L.panel.position.x = on ? x : 0; L.closer.position.y = L.y + 2.0 + (on ? x*0.35 : 0); });
+  rollers.forEach(o => o.rotation.y = x / 0.025); pulleys.forEach(o => o.rotation.y = x / 0.05);
+  const V = (a,b,c) => new THREE.Vector3(a,b,c);
+  ropes[0].geometry.setFromPoints([V(CAR_ROPE_X, y+2.67, -0.1), V(SHEAVE_X - SHEAVE_R, TOP+1.0, -0.4)]);
+  ropes[1].geometry.setFromPoints([V(SHEAVE_X + SHEAVE_R, TOP+1.0, -0.4), V(CW_X, cwY+0.8, -0.9)]);
+  ropes[2].geometry.setFromPoints(Array.from({length:13}, (_, k) => { const a = Math.PI * k/12; return V(SHEAVE_X - SHEAVE_R*Math.cos(a), TOP+1.0 + SHEAVE_R*Math.sin(a), -0.4); }));
+  ropeMid.position.set((CAR_ROPE_X+SHEAVE_X)/2 - 0.3, (y+2.67+TOP+1.0)/2, -0.25);
+  travelCable.geometry.setFromPoints([V(-1.0, y+2.7, -0.6), V(-1.0, y/2 + TOP/4, -0.9), V(-0.6, TOP+0.6, -1.0)]);
+  const sh = playing ? Math.min(r[C.ac], 3) * 0.002 : 0;
+  car.position.x = (Math.random()-0.5) * sh;
+  if (camMode === 'car') { const dy = y - lastCarY; cam.position.y += dy; ctl.target.y += dy; }
+  lastCarY = y;
+  const moving = Math.abs(r[C.v]) > 0.01;
+  $('h-floor').textContent = atFloor ? `Piso ${fl}` : `Entre pisos · ${fmt(y,1)} m`;
+  $('h-state').textContent = moving ? (r[C.v] > 0 ? 'Subiendo' : 'Bajando') : (x > 0.02 ? 'Puerta abierta' : 'Detenido');
+  $('h-time').textContent = `${fmt(Math.min(t, dur(S)-1.5),1)} s`;
+  $('r-y').textContent = `${fmt(y)} m`; $('r-v').textContent = `${fmt(Math.abs(r[C.v]))} m/s`;
+  $('r-ih').textContent = `${fmt(r[C.ih],1)} A`; $('r-id').textContent = `${fmt(r[C.id])} A`;
+  $('r-tc').textContent = `${Math.round(r[C.tc]).toLocaleString('es-AR')} N`; $('r-x').textContent = `${Math.round(x*1000)} mm`;
+  D.wires.forEach((k, i) => $('w-'+k).classList.toggle('on', !!w[i]));
+  const rect = canvas.getBoundingClientRect(), placed = [];
+  LABELS.map(([, get], i) => {
+    if (labelEls[i].hidden) return null;
+    const p = get().getWorldPosition(new THREE.Vector3()).project(cam);
+    const vis = p.z < 1 && Math.abs(p.x) < 1.02 && Math.abs(p.y) < 1.02;
+    labelEls[i].style.display = vis ? '' : 'none';
+    return vis ? {el: labelEls[i], x: (p.x+1)/2*rect.width, y: (1-p.y)/2*rect.height, w: labelEls[i].offsetWidth || 120} : null;
+  }).filter(Boolean).sort((a, b) => a.y - b.y).forEach(l => {
+    for (let k = 0; k < 8 && placed.some(o => Math.abs(o.x - l.x) < (o.w + l.w)/2 + 4 && Math.abs(o.y - l.y) < 24); k++) l.y += 24;
+    placed.push(l); l.el.style.left = l.x + 'px'; l.el.style.top = l.y + 'px';
+  });
+  ctl.update();
+  renderer.render(scene, cam);
+  drawHead(t);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- strip chart: three lanes ---------- */
+const ch = $('ch'); let chBase = null;
+function drawChart(){
+  if (!D) return;
+  const dpr = Math.min(devicePixelRatio, 2), wpx = ch.clientWidth, hpx = ch.clientHeight;
+  if (!wpx || !hpx) return;
+  ch.width = wpx*dpr; ch.height = hpx*dpr;
+  const g = ch.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,wpx,hpx);
+  const cs = getComputedStyle(document.body), mute = cs.getPropertyValue('--mute').trim() || '#888';
+  const cur = cs.getPropertyValue('--cur').trim() || '#5aa2ff', dc = cs.getPropertyValue('--door').trim() || '#3fd1bd';
+  const S = D.scenarios[sc], H = D.scenarios[0];
+  const tmax = Math.max(dur(S), dur(H)) - 1.5;
+  const L = 48, Rr = 10, gap = 14, lane = (hpx - 20 - 2*gap) / 3;
+  const X = tt => L + (wpx-L-Rr) * tt / tmax;
+  const lanes = [
+    {top:0, lo:0, hi:16, ticks:[0,8,16], unit:'A'},
+    {top:lane+gap, lo:-3, hi:5, ticks:[-2,0,2,4], unit:'A'},
+    {top:2*(lane+gap), lo:0, hi:4, ticks:[0,2,4], unit:''}
+  ];
+  const Y = (ln, v) => ln.top + lane * (1 - (Math.max(ln.lo, Math.min(ln.hi, v)) - ln.lo) / (ln.hi - ln.lo));
+  g.font = '12px Inter, sans-serif'; g.lineWidth = 1;
+  lanes.forEach(ln => {
+    g.strokeStyle = mute; g.globalAlpha = .3;
+    ln.ticks.forEach(v => { g.beginPath(); g.moveTo(L, Y(ln, v)); g.lineTo(wpx-Rr, Y(ln, v)); g.stroke(); });
+    g.globalAlpha = 1; g.fillStyle = mute;
+    ln.ticks.forEach(v => g.fillText(`${v}${ln.unit ? ' '+ln.unit : ''}`, 4, Y(ln, v)+4));
+  });
+  g.fillStyle = mute; g.globalAlpha = .08; g.fillRect(X(S.travel_end), 0, wpx-Rr-X(S.travel_end), hpx-20); g.globalAlpha = 1;
+  g.fillStyle = mute; g.fillText('viaje', X(0.3), hpx-4); g.fillText('puerta', X(S.travel_end)+6, hpx-4);
+  for (let s = 5; s <= tmax; s += 5) g.fillText(`${s} s`, X(s)-8, hpx-4);
+  const line = (rows, idx, ln, color, wid) => { g.strokeStyle = color; g.lineWidth = wid; g.beginPath(); rows.forEach((r, k) => k ? g.lineTo(X(r[0]), Y(ln, r[idx])) : g.moveTo(X(r[0]), Y(ln, r[idx]))); g.stroke(); };
+  line(H.rows, C.ih, lanes[0], '#8b8f96', 1.2); line(S.rows, C.ih, lanes[0], cur, 1.4);
+  line(H.rows, C.id, lanes[1], '#8b8f96', 1.2); line(S.rows, C.id, lanes[1], dc, 1.3);
+  line(S.rows, C.ac, lanes[2], '#b07cd8', 1); line(S.rows, C.ad, lanes[2], '#7d4fa8', 1);
+  chBase = g.getImageData(0, 0, ch.width, ch.height); ch._X = X; ch._dpr = dpr;
+}
+function drawHead(tt){
+  if (!chBase) return;
+  const g = ch.getContext('2d'); g.putImageData(chBase, 0, 0); g.setTransform(ch._dpr,0,0,ch._dpr,0,0);
+  g.strokeStyle = '#f5c400'; g.lineWidth = 2; g.beginPath(); g.moveTo(ch._X(tt), 0); g.lineTo(ch._X(tt), ch.clientHeight-18); g.stroke();
+}
+
+/* ---------- runs view ---------- */
+function renderRuns(){
+  if (!R) { $('runs').innerHTML = '<p class="note">Las corridas todavía se están calculando.</p>'; return; }
+  const m = R.meta, groups = ['signals','current','vibration','fused'];
+  const early = f => R.table[`${f}@0.15`];
+  const all = [...HOIST_F, ...DOOR_F];
+  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const fusedEarly = avg(all.map(f => early(f).fused.recall5));
+  const caught = all.filter(f => early(f).fused.recall5 >= 0.8).length;
+  const card = f => `<div class="fault"><h3>${esc(FAULT_ES[f])}</h3><p>${esc(NOTES[f])}</p>
+      ${['0.15','0.3','0.6'].map(s => `<div class="sev"><span>${SEV_ES[s]}</span><div class="bars">
+        ${groups.map(gk => { const c = R.table[`${f}@${s}`][gk]; return `<div class="bar"><em>${GROUP_ES[gk]}</em><div><i class="k-${gk}" style="width:${(c.recall5*100).toFixed(1)}%"></i></div><b>${Math.round(c.recall5*100)}%</b></div>`; }).join('')}
+      </div></div>`).join('')}</div>`;
+  $('runs').innerHTML = `
+    <h2>${esc(m.headline)}</h2>
+    <p class="note" style="max-width:75ch">${esc(m.sub)}</p>
+    <div class="figs">
+      <div><strong>${m.trips.toLocaleString('es-AR')}</strong><small>viajes completos simulados, con su ciclo de puerta</small></div>
+      <div><strong>${caught} de ${all.length}</strong><small>fallas tempranas que el kit combinado marca en 80% o más de los viajes</small></div>
+      <div><strong>${Math.round(fusedEarly*100)}%</strong><small>detección promedio de fallas tempranas, combinado</small></div>
+      <div><strong>5%</strong><small>falsas alarmas fijadas sobre viajes sanos</small></div>
+    </div>
+    <p class="note">Barras: porcentaje de viajes con falla que el kit marca, con el umbral puesto para que solo el 5% de los viajes sanos den alarma. Las señales del viaje se corrigen por carga, dirección y distancia; las de la puerta, por piso.</p>
+    <p class="part">Máquina, cables y cabina</p>
+    <div class="faults">${HOIST_F.map(card).join('')}</div>
+    <p class="part">Puerta</p>
+    <div class="faults">${DOOR_F.map(card).join('')}</div>
+    <br><p class="note">${esc(m.caveat)}</p>`;
+}
+
+/* ---------- boot ---------- */
+async function boot(){
+  const [tr, rs] = await Promise.all([fetch('trips.json').then(r => r.json()), fetch('results.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
+  D = tr; R = rs && rs.table && rs.table['guide_wear@0.15'] ? rs : null;
+  $('sc').innerHTML = D.scenarios.map((s, i) => `<option value="${i}">${esc(s.label)}${s.severity ? ' · avanzada' : ''}</option>`).join('');
+  $('wires').innerHTML = D.wires.map(k => `<span><i id="w-${k}"></i>${esc(WIRE_ES[k] || k)}</span>`).join('');
+  const pick = i => { sc = i; t = 0; const k = D.scenarios[i].key; $('sc-note').textContent = NOTES[k] || ''; setBad(k); drawChart(); };
+  $('sc').addEventListener('change', e => pick(+e.target.value));
+  $('play').addEventListener('click', () => { playing = !playing; $('play').textContent = playing ? 'Pausa' : 'Reproducir'; });
+  $('spd').addEventListener('change', e => speed = +e.target.value);
+  $('scrub').addEventListener('input', e => { t = (+e.target.value/1000) * dur(D.scenarios[sc]); });
+  document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click', () => { const y = row(D.scenarios[sc], t)[C.y]; lastCarY = y; setCam(b.dataset.cam, y); }));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { speed = 0.25; $('spd').value = '0.25'; }
+  $('wait').remove();
+  route(); pick(0); renderRuns(); setCam('car', 0); resize();
+  requestAnimationFrame(frame);
+}
+boot().catch(e => { const w = $('wait'); if (w) w.textContent = 'No se pudo cargar la simulación.'; console.error('boot: ' + (e && e.stack || e)); });
+}
+</script>
+</body>
+</html>
