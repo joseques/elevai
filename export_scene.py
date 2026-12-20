@@ -76,7 +76,6 @@ def copy_meshes(out_dir):
 
 def main(out_dir):
     os.makedirs(out_dir, exist_ok=True)
-    copy_meshes(out_dir)
     index = []
     scene = None
     for key, label, fault, sev in SC:
@@ -92,6 +91,7 @@ def main(out_dir):
                 colors={k: "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in v) for k, v in GEO.COL.items()},
                 geo=geo_dict(),
                 wires=WIRES, rate=RATE, lids=lid_dict(p), terminals=terminal_list())
+            copy_meshes(out_dir)   # after the first plant: detail_hw writes its meshes while it builds
         rec, frames = record(run, 3)
         K, tr = rec["kit"], rec["trace"]
         t0 = frames[0][0]
