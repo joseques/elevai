@@ -78,13 +78,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
 .bar b{text-align:right;font-variant-numeric:tabular-nums}
 .k-signals{background:#8b8f96}.k-current{background:var(--cur)}.k-vibration{background:var(--vib)}.k-fused{background:var(--acc)}
 #wait{padding:30px max(3vw,16px);color:var(--mute)}
+.kit{margin:.3rem 0 0;padding-left:1rem;font-size:12.5px;line-height:1.4}.kit li{margin:.25rem 0}.kit i{color:#8a8f98}
 </style>
 </head>
 <body>
 <header>
   <div>
     <h1>Ascensor completo, simulado en Chrono</h1>
-    <p>Máquina de tracción, cables elásticos, cabina, contrapeso y freno, con la puerta SIDOOR AT40 montada en la cabina. El kit externo (amarillo) solo escucha: dos pinzas de corriente, dos acelerómetros y los cables del controlador.</p>
+    <p>Máquina de tracción, cables elásticos, cabina, contrapeso y freno, con la puerta SIDOOR AT40 montada en la cabina (controlador y motor M3 a las medidas de sus datasheets). El kit externo (amarillo) solo escucha: una base madre en la sala de máquinas, cableada al controlador, y módulos inalámbricos en la cabina, el contrapeso y el foso.</p>
   </div>
   <nav><a href="#vivo" id="t-vivo">En vivo</a><a href="#corridas" id="t-corridas">Corridas</a></nav>
 </header>
@@ -94,7 +95,7 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
   <div id="live">
     <div id="stage"><canvas id="gl"></canvas><div id="labels"></div>
       <div id="hud"><b id="h-floor">Piso 0</b><b id="h-state">Detenido</b><b id="h-time">0,0 s</b></div>
-      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="shaft" aria-pressed="false">Pozo completo</button></div>
+      <div id="cams"><button data-cam="car" aria-pressed="true">Seguir cabina</button><button data-cam="machine" aria-pressed="false">Máquina</button><button data-cam="pit" aria-pressed="false">Foso</button><button data-cam="shaft" aria-pressed="false">Edificio</button></div>
     </div>
     <aside>
       <div>
@@ -106,6 +107,9 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <button class="pri" id="play">Pausa</button>
         <select id="spd" aria-label="Velocidad"><option value="1">Tiempo real</option><option value="0.25">Lento ×0,25</option><option value="3">Rápido ×3</option></select>
       </div>
+      <div><label for="xr">Rayos X sobre el edificio</label><input type="range" id="xr" min="0" max="100" value="50"></div>
+      <div class="row"><select id="cut" aria-label="Corte"><option value="none">Sin corte</option><option value="z" selected>Corte frontal</option><option value="x">Corte lateral</option><option value="y">Corte horizontal</option></select></div>
+      <div><label for="cutpos">Posición del corte</label><input type="range" id="cutpos" min="0" max="1000" value="180"></div>
       <div><label for="scrub">Momento del viaje</label><input type="range" id="scrub" min="0" max="1000" value="0"></div>
       <div class="read">
         <div><small>Altura de cabina</small><strong id="r-y">0,00 m</strong></div>
@@ -116,7 +120,18 @@ input[type=range]{width:100%;accent-color:var(--acc);height:44px}
         <div><small>Apertura de puerta</small><strong id="r-x">0 mm</strong></div>
       </div>
       <div>
-        <span class="lab">Cables del controlador que escucha el kit</span>
+        <span class="lab">Kit: base madre y módulos</span>
+        <ul class="kit">
+          <li><b>Base madre</b> · sala de máquinas. Junta todo, guarda el historial y corre la detección. Cableada al módulo controlador y a la pinza del motor de tracción.</li>
+          <li><b>Módulo controlador</b> · se cuelga de las borneras del controlador con entradas aisladas, solo lee: piso, dirección, freno, zona de puerta, órdenes de abrir y cerrar. No puede mandar nada al ascensor.</li>
+          <li><b>Módulo cabina</b> · inalámbrico, en el techo de cabina. Acelerómetro de cabina, pinza de corriente del SIDOOR y acelerómetro de la hoja.</li>
+          <li><b>Módulo contrapeso</b> · inalámbrico, a batería. Acelerómetro sobre el contrapeso. <i>Todavía no simulado.</i></li>
+          <li><b>Módulo foso</b> · inalámbrico. Golpes en amortiguadores y vibración de rieles abajo. <i>Todavía no simulado.</i></li>
+        </ul>
+        <p class="note">Línea llena: cable. Línea punteada: radio hacia la base madre.</p>
+      </div>
+      <div>
+        <span class="lab">Cables del controlador que lee el módulo controlador</span>
         <div class="wires" id="wires"></div>
       </div>
       <p class="note">Reproduce un viaje del piso 0 al 3 con dos pasajeros, y el ciclo de puerta al llegar, tal como lo calculó Chrono (100 muestras por segundo). Arrastrá para girar, rueda para acercar.</p>
@@ -171,13 +186,14 @@ addEventListener('hashchange', route);
 
 /* ---------- 3D ---------- */
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({canvas, antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); }
+catch (e) { const n = document.createElement('p'); n.className = 'note'; n.style.cssText = 'position:absolute;inset:auto 16px 50% 16px;color:#f4f2ee;text-align:center'; n.textContent = 'Este navegador no pudo abrir la vista 3D (WebGL). Las curvas y las lecturas siguen funcionando.'; $('stage').appendChild(n); }
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101215);
-scene.fog = new THREE.Fog(0x101215, 16, 40);
+scene.fog = new THREE.Fog(0x101215, 30, 90);
 const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 120);
-const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 45; ctl.minDistance = 1.2;
+const ctl = new THREE.OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.maxDistance = 70; ctl.minDistance = 1.2;
 scene.add(new THREE.HemisphereLight(0xdfe6ee, 0x2a2622, 0.75));
 const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(5, 30, 9); scene.add(sun);
 
@@ -192,35 +208,104 @@ const box = (w,h,d,m,x=0,y=0,z=0,parent=scene) => { const o = new THREE.Mesh(new
 const cyl = (r,h,m,x,y,z,parent=scene,axis='z') => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,28), m); if(axis==='z') o.rotation.x = Math.PI/2; if(axis==='x') o.rotation.z = Math.PI/2; o.position.set(x,y,z); parent.add(o); return o; };
 
 const FH = 3.2, FLOORS = 6, W = 0.8, TOP = FLOORS*FH + 1.5, SHEAVE_R = 0.3;
-const SHEAVE_X = 1.25, CW_X = 2.5, CAR_ROPE_X = 0.4;
-// shaft
-box(4.6, TOP+2.5, 0.2, mat.wall, 1.0, TOP/2, -1.35);
-box(0.2, TOP+2.5, 2.7, mat.wall, -1.4, TOP/2, 0);
+const SHEAVE_X = 1.25, CW_X = 2.5, CAR_ROPE_X = 0.4, PIT = -1.6, MR = TOP + 0.4;
+/* fixed structure: its materials are the ones X-ray and slice act on */
+const S = {
+  concrete:M(0x9a968f,{roughness:.95}), slab:M(0x77736d,{roughness:.95}), block:M(0xb5a58f,{roughness:.95}),
+  earth:M(0x6b4e37,{roughness:1}), corridor:M(0xcfc6b4,{roughness:.9}), frame:M(0x8a9097,{metalness:.4,roughness:.5}),
+  vent:M(0x3a3f46,{roughness:.6}), light:M(0xfff2b0,{emissive:0x8a7a30})
+};
+const STRUCT = Object.values(S);
+const sbox = (w,h,d,m,x,y,z) => box(w,h,d,m,x,y,z);
+// hoistway shell: back, left, right walls from pit floor to machine room slab
+const HX0 = -1.45, HX1 = 3.15, HZ0 = -1.4, HZ1 = 1.05;
+sbox(HX1-HX0+0.4, MR-PIT+0.2, 0.2, S.concrete, (HX0+HX1)/2, (MR+PIT)/2, HZ0-0.1);
+sbox(0.2, MR-PIT+0.2, HZ1-HZ0, S.concrete, HX0-0.1, (MR+PIT)/2, (HZ0+HZ1)/2);
+sbox(0.2, MR-PIT+0.2, HZ1-HZ0, S.concrete, HX1+0.1, (MR+PIT)/2, (HZ0+HZ1)/2);
+// pit: floor, earth around, buffers, ladder, light
+sbox(HX1-HX0, 0.2, HZ1-HZ0, S.concrete, (HX0+HX1)/2, PIT-0.1, (HZ0+HZ1)/2);
+sbox(14, 2.0, 9, S.earth, 1.0, PIT-1.2, 1.0);
+const bufCar = cyl(0.09, 0.6, mat.steel, CAR_ROPE_X, PIT+0.3, -0.1, scene, 'y');
+const bufCw = cyl(0.07, 0.45, mat.steel, CW_X, PIT+0.22, -0.9, scene, 'y');
+for (let k = 0; k < 5; k++) box(0.4, 0.03, 0.03, mat.rail, HX0+0.35, PIT+0.3+k*0.3, 0.6);
+box(0.03, 1.6, 0.03, mat.rail, HX0+0.15, PIT+0.8, 0.6); box(0.03, 1.6, 0.03, mat.rail, HX0+0.55, PIT+0.8, 0.6);
+const pitLight = sbox(0.2, 0.08, 0.06, S.light, HX1-0.2, PIT+1.3, HZ0+0.05);
+// building floors: slabs that span the slice, corridor floors, front wall with the landing opening, back rooms
 const landings = [];
-for (let f=0; f<FLOORS; f++) {
+for (let f = 0; f <= FLOORS; f++) {
   const y = f*FH;
-  box(4.6, 0.25, 1.2, f > 3 ? mat.glass : mat.slab, 1.0, y-0.12, 1.7);
-  box(1.0, 2.3, 0.18, mat.glass, -0.9, y+1.15, 1.05); box(2.8, 2.3, 0.18, mat.glass, 1.8, y+1.15, 1.05);
-  box(4.6, FH-2.3, 0.18, mat.glass, 1.0, y+2.3+(FH-2.3)/2, 1.05);
+  // slab with the hoistway hole: four pieces around it
+  sbox(4.0, 0.25, 11, S.slab, HX0-2.2, y-0.12, 1.0); sbox(3.0, 0.25, 11, S.slab, HX1+1.7, y-0.12, 1.0);
+  sbox(HX1-HX0+0.4, 0.25, 5.0, S.corridor, (HX0+HX1)/2, y-0.12, HZ1+2.6);
+  sbox(HX1-HX0+0.4, 0.25, 2.0, S.slab, (HX0+HX1)/2, y-0.12, HZ0-1.2);
+  if (f === FLOORS) continue;
+  // front (landing) wall with the door opening x in [-0.4, 0.4]
+  sbox(HX0+0.4-(-1.65), 2.3, 0.18, S.block, (HX0-0.2-0.4)/2-0.1, y+1.15, HZ1);
+  sbox(HX1+0.2-0.4, 2.3, 0.18, S.block, (0.4+HX1+0.2)/2, y+1.15, HZ1);
+  sbox(HX1-HX0+0.4, FH-2.3, 0.18, S.block, (HX0+HX1)/2, y+2.3+(FH-2.3)/2, HZ1);
+  sbox(0.06, 2.25, 0.08, S.frame, -0.43, y+1.12, HZ1+0.1); sbox(0.06, 2.25, 0.08, S.frame, 0.43, y+1.12, HZ1+0.1); sbox(0.92, 0.06, 0.08, S.frame, 0, y+2.27, HZ1+0.1);
+  // corridor side walls and a back wall with an apartment door, so each floor reads as a building
+  sbox(0.15, FH-0.25, 5.0, S.block, HX0-3.0, y+FH/2-0.12, HZ1+2.6); sbox(0.15, FH-0.25, 5.0, S.block, HX1+2.5, y+FH/2-0.12, HZ1+2.6);
+  sbox(0.9, 2.1, 0.06, S.frame, HX1+1.6, y+1.05, HZ1+0.05);
+  // hall call button
+  box(0.08, 0.14, 0.03, mat.steel, 0.65, y+1.1, HZ1+0.1);
   const sill = box(1.7, 0.04, 0.12, mat.rail, 0.4, y+0.02, 0.92);
   const panel = box(W, 2.2, 0.05, mat.landing, 0, y+1.12, 0.9);
   const closer = box(0.08, 0.22, 0.08, mat.dark, -0.75, y+2.0, 0.95);
   landings.push({panel, sill, closer, y});
 }
-box(0.06, TOP, 0.06, mat.rail, -1.2, TOP/2, -0.1); box(0.06, TOP, 0.06, mat.rail, 2.0, TOP/2, -0.1);
-box(0.05, TOP, 0.05, mat.rail, CW_X-0.3, TOP/2, -0.9); box(0.05, TOP, 0.05, mat.rail, CW_X+0.3, TOP/2, -0.9);
-// machine room
-box(4.6, 0.2, 2.7, mat.slab, 1.0, TOP+0.4, 0);
-const sheave = cyl(SHEAVE_R, 0.16, mat.steel, SHEAVE_X, TOP+1.0, -0.4);
-const gearbox = box(0.55, 0.5, 0.45, mat.dark, SHEAVE_X, TOP+0.8, -0.9);
-const motor = cyl(0.2, 0.55, mat.motor, SHEAVE_X+0.62, TOP+0.85, -0.9, scene, 'x');
-cyl(0.16, 0.12, mat.steel, SHEAVE_X+0.35, TOP+0.85, -0.9, scene, 'x');
-const shoeA = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.35, TOP+1.04, -0.9);
-const shoeB = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.35, TOP+0.66, -0.9);
-const hoistClamp = cyl(0.05, 0.07, mat.kit, SHEAVE_X+1.15, TOP+0.75, -0.9, scene, 'x');
-box(0.4, 0.06, 0.06, mat.dark, SHEAVE_X+1.05, TOP+0.75, -0.9);
-box(0.6, 1.0, 0.35, mat.dark, -0.6, TOP+1.0, -1.0);
-const tapBox = box(0.2, 0.14, 0.06, mat.kit, -0.6, TOP+0.9, -0.8);
+// guide rails for car and counterweight, with brackets every floor
+box(0.06, TOP-PIT, 0.06, mat.rail, -1.2, (TOP+PIT)/2, -0.1); box(0.06, TOP-PIT, 0.06, mat.rail, 2.0, (TOP+PIT)/2, -0.1);
+box(0.05, TOP-PIT, 0.05, mat.rail, CW_X-0.3, (TOP+PIT)/2, -0.9); box(0.05, TOP-PIT, 0.05, mat.rail, CW_X+0.3, (TOP+PIT)/2, -0.9);
+for (let f = 0; f <= FLOORS; f++) { box(0.25, 0.05, 0.05, mat.rail, -1.32, f*FH+1.6, -0.1); box(0.9, 0.05, 0.05, mat.rail, CW_X, f*FH+1.6, -1.25); }
+// smoke vent at the top of the hoistway
+sbox(0.6, 0.05, 0.6, S.vent, -0.6, MR-0.02, -0.6);
+// machine room: slab, walls, roof, door, vent, light
+sbox(HX1-HX0+2.4, 0.3, HZ1-HZ0+2.4, S.slab, (HX0+HX1)/2, MR, (HZ0+HZ1)/2);
+const MRH = 2.6;
+sbox(HX1-HX0+2.4, MRH, 0.2, S.concrete, (HX0+HX1)/2, MR+MRH/2, HZ0-1.3);
+sbox(0.2, MRH, HZ1-HZ0+2.4, S.concrete, HX0-1.3, MR+MRH/2, (HZ0+HZ1)/2);
+sbox(0.2, MRH, HZ1-HZ0+2.4, S.concrete, HX1+1.3, MR+MRH/2, (HZ0+HZ1)/2);
+sbox(HX1-HX0+2.4, MRH, 0.2, S.concrete, (HX0+HX1)/2, MR+MRH/2, HZ1+1.3);
+sbox(HX1-HX0+2.4, 0.25, HZ1-HZ0+2.4, S.slab, (HX0+HX1)/2, MR+MRH+0.1, (HZ0+HZ1)/2);
+sbox(0.9, 2.0, 0.06, S.frame, HX1, MR+1.15, HZ1+1.18);
+sbox(0.7, 0.35, 0.06, S.vent, HX0+0.3, MR+2.0, HZ0-1.18);
+sbox(0.5, 0.05, 0.12, S.light, 1.0, MR+MRH-0.05, 0);
+// rope holes in the slab
+box(0.25, 0.31, 0.12, mat.dark, CAR_ROPE_X+0.25, MR, -0.4); box(0.25, 0.31, 0.12, mat.dark, CW_X-0.1, MR, -0.65);
+/* machine: rotating parts are groups so their turn is visible (spokes, stripes) */
+const rotor = (r, len, m, x, y, z, axis, spokes) => {
+  const g = new THREE.Group(); g.position.set(x, y, z); scene.add(g);
+  if (axis === 'x') g.rotation.z = Math.PI/2;           // local Y -> world X
+  if (axis === 'z') g.rotation.x = Math.PI/2;           // local Y -> world Z
+  const spin = new THREE.Group(); g.add(spin);
+  spin.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 32), m));
+  for (let k = 0; k < spokes; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(r*1.7, len*1.04, r*0.14), M(0xf4f2ee)); s.rotation.y = k*Math.PI/spokes; spin.add(s); }
+  return {g, spin, set: a => spin.rotation.y = a};
+};
+const MY = MR + 0.15;
+const sheave = rotor(SHEAVE_R, 0.16, mat.steel, SHEAVE_X, MY+0.85, -0.4, 'z', 3);
+const gearbox = box(0.55, 0.55, 0.45, mat.dark, SHEAVE_X, MY+0.55, -0.95);
+box(0.2, 0.2, 0.5, mat.steel, SHEAVE_X, MY+0.85, -0.65);                    // output shaft to sheave
+const brake = rotor(0.16, 0.12, mat.steel, SHEAVE_X+0.4, MY+0.55, -0.95, 'x', 2);
+const motorR = rotor(0.2, 0.55, mat.motor, SHEAVE_X+0.8, MY+0.55, -0.95, 'x', 0);
+const fan = rotor(0.14, 0.03, mat.dark, SHEAVE_X+1.09, MY+0.55, -0.95, 'x', 3);
+const motor = motorR.spin.children[0];
+const shoeA = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.4, MY+0.74, -0.95);
+const shoeB = box(0.1, 0.06, 0.24, mat.dark, SHEAVE_X+0.4, MY+0.36, -0.95);
+box(1.5, 0.12, 0.6, mat.rail, SHEAVE_X+0.45, MY+0.2, -0.95);                // bedplate
+const hoistClamp = cyl(0.05, 0.07, mat.kit, SHEAVE_X+1.35, MY+0.35, -0.95, scene, 'x');
+box(0.5, 0.06, 0.06, mat.dark, SHEAVE_X+1.3, MY+0.35, -0.95);
+box(0.7, 1.4, 0.35, mat.dark, -0.7, MR+0.85, HZ0-0.95);                     // controller cabinet
+const tapBox = box(0.2, 0.14, 0.06, mat.kit, -0.7, MR+0.75, HZ0-0.75);
+box(0.3, 0.4, 0.15, mat.dark, -1.6, MR+1.2, HZ0-1.1);                       // main switch
+// overspeed governor: sheave in the machine room, tension pulley in the pit, rope loop tied to the car
+const GOV_X = -1.0;
+const gov = rotor(0.15, 0.05, mat.steel, GOV_X, MR+0.5, 0.3, 'z', 2);
+box(0.12, 0.3, 0.12, mat.dark, GOV_X, MR+0.3, 0.3);
+const govPit = rotor(0.15, 0.05, mat.steel, GOV_X, PIT+0.5, 0.3, 'z', 2);
+const govRope = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0x8a6d1f})); scene.add(govRope);
+const defl = rotor(0.15, 0.08, mat.steel, CW_X - 0.15, MR - 0.35, -0.65, 'z', 2);
 // counterweight
 const cw = box(0.5, 1.6, 0.22, mat.cw, CW_X, 0, -0.9);
 // car
@@ -233,10 +318,16 @@ box(2.9, 0.1, 0.12, mat.dark, 0.4, 2.62, -0.1, car);
 const guides = [box(0.1, 0.14, 0.1, mat.dark, -1.12, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, 2.5, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, -1.12, -0.1, -0.1, car), box(0.1, 0.14, 0.1, mat.dark, 1.92, -0.1, -0.1, car)];
 box(2.0, 0.22, 0.1, mat.dark, 0.6, 2.52, 0.78, car);
 box(1.9, 0.03, 0.06, mat.rail, 0.6, 2.4, 0.83, car);
-cyl(0.08, 0.2, mat.dark, 1.45, 2.78, 0.72, car);
-const dclamp = cyl(0.03, 0.05, mat.kit, 1.45, 2.66, 0.45, car, 'y');
+// Siemens SIDOOR parts at their data-sheet sizes: M3 L motor (236 mm long, Ø63, gear 85 x 98 mm) and AT40 relay (320 x 60 x 80 mm)
+const m3 = new THREE.Group(); car.add(m3); m3.position.set(1.45, 2.70, 0.80);
+cyl(0.0315, 0.151, mat.motor, -0.0755-0.0425, 0, 0, m3, 'x');
+box(0.085, 0.098, 0.085, mat.dark, 0, 0, 0, m3);
+cyl(0.012, 0.03, mat.steel, 0, -0.03, 0.055, m3);
+const at40 = box(0.32, 0.06, 0.08, M(0x3c8dbc,{roughness:.5}), 0.75, 2.69, 0.70, car);
+const dclamp = cyl(0.025, 0.04, mat.kit, 1.2, 2.70, 0.80, car, 'x');
 const pulleys = [cyl(0.05, 0.05, mat.steel, 1.45, 2.52, 0.86, car), cyl(0.05, 0.05, mat.steel, -0.25, 2.52, 0.86, car)];
 const belts = [box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.57, 0.88, car), box(1.7, 0.012, 0.03, mat.belt, 0.6, 2.47, 0.88, car)];
+const govArm = box(0.3, 0.04, 0.04, mat.rail, GOV_X, 1.2, 0.3, car);
 const door = new THREE.Group(); car.add(door);
 box(W, 2.2, 0.05, mat.door, 0, 1.18, 0.86, door);
 const hanger = box(W, 0.1, 0.04, mat.steel, 0, 2.33, 0.86, door);
@@ -244,6 +335,19 @@ const rollers = [cyl(0.025, 0.03, mat.dark, -0.28, 2.42, 0.86, door), cyl(0.025,
 const daccel = box(0.05, 0.03, 0.05, mat.kit, 0.15, 2.36, 0.9, door);
 const kitBox = box(0.32, 0.14, 0.22, mat.kit, 0.1, 2.75, 0.1, car);
 const caccel = box(0.06, 0.04, 0.06, mat.kit, -0.4, 2.7, 0.1, car);
+/* kit: one base unit in the machine room (wired to the controller tap and the hoist clamp),
+   wireless modules elsewhere: car top (with the door clamp and both accelerometers wired to it), counterweight, pit */
+const hub = box(0.34, 0.24, 0.1, mat.kit, 0.1, MR+1.45, HZ0-1.12);
+const hubAnt = cyl(0.008, 0.22, mat.dark, 0.22, MR+1.68, HZ0-1.12, scene, 'y');
+const carAnt = cyl(0.006, 0.16, mat.dark, 0.22, 2.9, 0.1, car, 'y');
+const cwMod = box(0.14, 0.08, 0.05, mat.kit, 0, 0.84, 0.12, cw);
+const pitMod = box(0.2, 0.1, 0.14, mat.kit, 1.5, PIT+0.06, -0.9);
+cyl(0.006, 0.14, mat.dark, 1.55, PIT+0.18, -0.9, scene, 'y');
+const wireMat = new THREE.LineBasicMaterial({color:0xb38f00});
+const radioMat = new THREE.LineDashedMaterial({color:0xf5c400, dashSize:0.18, gapSize:0.12});
+const mkLine = m => { const l = new THREE.Line(new THREE.BufferGeometry(), m); scene.add(l); return l; };
+const KIT_WIRED = [[hub, tapBox], [hub, hoistClamp], [kitBox, dclamp], [kitBox, caccel], [kitBox, daccel]].map(([a, b]) => ({a, b, l: mkLine(wireMat)}));
+const KIT_RADIO = [kitBox, cwMod, pitMod].map(a => ({a, l: mkLine(radioMat)}));
 // ropes (updated every frame)
 const ropeMat = new THREE.LineBasicMaterial({color:0x1b1d20}), ropeBad = new THREE.LineBasicMaterial({color:0xe5484d});
 const ropes = [0,1,2].map(() => { const l = new THREE.Line(new THREE.BufferGeometry(), ropeMat); scene.add(l); return l; });
@@ -251,9 +355,9 @@ const ropeMid = new THREE.Object3D(); scene.add(ropeMid);
 const travelCable = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xf5c400})); scene.add(travelCable);
 
 const LABELS = [
-  ['Máquina de tracción', () => gearbox, '', 'motor'], ['Freno', () => shoeA, 'brake'], ['Pinza tracción (kit)', () => hoistClamp, 'k'],
-  ['Cables del controlador (kit)', () => tapBox, 'k'], ['Contrapeso', () => cw, ''], ['Cables', () => ropeMid, 'ropes'],
-  ['Kit', () => kitBox, 'k'], ['Acelerómetro cabina (kit)', () => caccel, 'k'], ['Pinza puerta (kit)', () => dclamp, 'k'],
+  ['Máquina de tracción', () => gearbox, '', 'motor'], ['Motor', () => motorR.g, '', 'motor'], ['Polea de tracción', () => sheave.g, ''], ['Limitador de velocidad', () => gov.g, ''], ['Amortiguadores', () => bufCar, ''], ['Luz de foso', () => pitLight, ''], ['SIDOOR AT40', () => at40, ''], ['Motor SIDOOR M3', () => m3, ''], ['Freno', () => shoeA, 'brake'], ['Pinza tracción (kit)', () => hoistClamp, 'k'],
+  ['Módulo controlador (kit)', () => tapBox, 'k'], ['Base madre (kit)', () => hubAnt, 'k'], ['Módulo contrapeso (kit)', () => cwMod, 'k'], ['Módulo foso (kit)', () => pitMod, 'k'], ['Contrapeso', () => cw, ''], ['Cables', () => ropeMid, 'ropes'],
+  ['Módulo cabina (kit)', () => kitBox, 'k'], ['Acelerómetro cabina (kit)', () => caccel, 'k'], ['Pinza puerta (kit)', () => dclamp, 'k'],
   ['Acelerómetro puerta (kit)', () => daccel, 'k'], ['Guiadores', () => guides[1], 'guides'], ['Rodillos', () => rollers[1], 'rollers'],
   ['Correa', () => belts[0], 'belt'], ['Colgador', () => hanger, 'hanger'], ['Umbral piso 3', () => landings[3].sill, 'sill'], ['Cerrador piso 3', () => landings[3].closer, 'closer']
 ];
@@ -266,13 +370,14 @@ function setBad(key){
   ropes.forEach(r => r.material = part==='ropes' ? ropeBad : ropeMat);
   paint(rollers, part==='rollers', mat.dark); paint(belts, part==='belt', mat.belt); paint([hanger], part==='hanger', mat.steel);
   paint([landings[3].sill], part==='sill', mat.rail); paint([landings[3].closer], part==='closer', mat.dark);
-  LABELS.forEach(([,, k, k2], i) => { const bad = !!k && (k===part || k2===part); labelEls[i].className = k==='k' ? 'k' : (bad ? 'b' : ''); labelEls[i].hidden = !(k==='k' || k==='' || bad); });
+  LABELS.forEach(([,, k, k2], i) => { const bad = !!part && !!k && (k===part || k2===part); labelEls[i].className = k==='k' ? 'k' : (bad ? 'b' : ''); labelEls[i].hidden = !(k==='k' || k==='' || bad); });
 }
 
 const CAMS = {
   car: y => ({pos:[4.6, y+2.8, 5.4], tgt:[0.5, y+1.4, 0.4]}),
-  machine: () => ({pos:[4.4, TOP+2.8, 3.6], tgt:[1.2, TOP+0.9, -0.6]}),
-  shaft: () => ({pos:[13, TOP*0.55, 15], tgt:[0.8, TOP*0.45, 0]})
+  machine: () => ({pos:[4.6, MR+2.3, 3.4], tgt:[1.0, MR+0.8, -0.8]}),
+  pit: () => ({pos:[4.2, PIT+2.2, 4.4], tgt:[0.8, PIT+0.5, -0.3]}),
+  shaft: () => ({pos:[16, TOP*0.5, 22], tgt:[0.8, TOP*0.45, 0]})
 };
 function setCam(mode, y){
   camMode = mode; const c = CAMS[mode](y || 0);
@@ -280,10 +385,21 @@ function setCam(mode, y){
   document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === mode)));
 }
 
+/* X-ray and slice act only on the fixed structure (STRUCT materials), never on the equipment */
+const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+const CUT = {z:[HZ1-0.2, HZ1+5.2, [0,0,-1]], x:[HX0-3.5, HX1+3.2, [-1,0,0]], y:[PIT-0.5, MR+3.0, [0,-1,0]]};
+function applyView(){
+  const v = +$('xr').value / 100, mode = $('cut').value, u = +$('cutpos').value / 1000;
+  if (renderer) renderer.localClippingEnabled = true;
+  if (mode !== 'none') { const [a, b, n] = CUT[mode]; cutPlane.normal.set(...n); cutPlane.constant = a + (b - a) * u; }
+  STRUCT.forEach(m => { m.transparent = v > 0; m.opacity = 1 - 0.9 * v; m.depthWrite = v < 0.35; m.clippingPlanes = mode === 'none' ? [] : [cutPlane]; m.needsUpdate = true; });
+  $('cutpos').disabled = mode === 'none';
+}
 function resize(){
   const r = $('stage').getBoundingClientRect();
   if (!r.width) return;
-  renderer.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; cam.updateProjectionMatrix();
+  if (renderer) renderer.setSize(r.width, r.height, false);
+  cam.aspect = r.width / r.height; cam.updateProjectionMatrix();
   drawChart();
 }
 const ro = new ResizeObserver(resize); ro.observe($('stage'));
@@ -302,20 +418,28 @@ function frame(now){
   car.position.y = y;
   const cwY = TOP - 3.0 - y - 0.8;
   cw.position.y = cwY;
-  sheave.rotation.y = y / SHEAVE_R;
-  motor.rotation.x = y / SHEAVE_R * 45;
+  const a = y / SHEAVE_R; sheave.set(-a); brake.set(a*45); motorR.set(a*45); fan.set(a*45); gov.set(-y/0.15); govPit.set(-y/0.15); defl.set(a*2);
   const lifted = !!w[D.wires.indexOf('brake_release')];
-  shoeA.position.y = TOP + 1.04 + (lifted ? 0.04 : 0); shoeB.position.y = TOP + 0.66 - (lifted ? 0.04 : 0);
+  shoeA.position.y = MY + 0.74 + (lifted ? 0.04 : 0); shoeB.position.y = MY + 0.36 - (lifted ? 0.04 : 0);
   door.position.x = x;
   const fl = Math.round(y / FH), atFloor = Math.abs(y - fl*FH) < 0.05;
   landings.forEach((L, i) => { const on = atFloor && i === fl; L.panel.position.x = on ? x : 0; L.closer.position.y = L.y + 2.0 + (on ? x*0.35 : 0); });
   rollers.forEach(o => o.rotation.y = x / 0.025); pulleys.forEach(o => o.rotation.y = x / 0.05);
   const V = (a,b,c) => new THREE.Vector3(a,b,c);
-  ropes[0].geometry.setFromPoints([V(CAR_ROPE_X, y+2.67, -0.1), V(SHEAVE_X - SHEAVE_R, TOP+1.0, -0.4)]);
-  ropes[1].geometry.setFromPoints([V(SHEAVE_X + SHEAVE_R, TOP+1.0, -0.4), V(CW_X, cwY+0.8, -0.9)]);
-  ropes[2].geometry.setFromPoints(Array.from({length:13}, (_, k) => { const a = Math.PI * k/12; return V(SHEAVE_X - SHEAVE_R*Math.cos(a), TOP+1.0 + SHEAVE_R*Math.sin(a), -0.4); }));
-  ropeMid.position.set((CAR_ROPE_X+SHEAVE_X)/2 - 0.3, (y+2.67+TOP+1.0)/2, -0.25);
-  travelCable.geometry.setFromPoints([V(-1.0, y+2.7, -0.6), V(-1.0, y/2 + TOP/4, -0.9), V(-0.6, TOP+0.6, -1.0)]);
+  const SY = MY + 0.85, DY = MR - 0.35;
+  ropes[0].geometry.setFromPoints([V(CAR_ROPE_X, y+2.67, -0.1), V(SHEAVE_X - SHEAVE_R, SY, -0.4)]);
+  ropes[1].geometry.setFromPoints([V(SHEAVE_X + SHEAVE_R, SY, -0.4), V(CW_X - 0.3, DY, -0.65), ...Array.from({length:7}, (_, k) => { const q = Math.PI * (1 - k/6); return V(CW_X - 0.15 + 0.15*Math.cos(q), DY + 0.15*Math.sin(q), -0.65); }), V(CW_X, cwY+0.8, -0.9)]);
+  ropes[2].geometry.setFromPoints(Array.from({length:13}, (_, k) => { const q = Math.PI * k/12; return V(SHEAVE_X - SHEAVE_R*Math.cos(q), SY + SHEAVE_R*Math.sin(q), -0.4); }));
+  ropeMid.position.set((CAR_ROPE_X+SHEAVE_X)/2 - 0.3, (y+2.67+SY)/2, -0.25);
+  travelCable.geometry.setFromPoints(Array.from({length:17}, (_, k) => { const u = k/16; const yy0 = y - 0.1, yy1 = (TOP+PIT)/2, low = Math.min(yy0, yy1)/2 + PIT/2; const q = Math.PI*u; return V(-1.05 - 0.25*u, (1-u)*yy0 + u*yy1 - Math.sin(q)*(Math.min(yy0, yy1) - low), -1.0); }));
+  const ga = y + 1.2;   // governor rope is clamped to the car's safety gear lever
+  govRope.geometry.setFromPoints([V(GOV_X-0.15, MR+0.5, 0.3), V(GOV_X-0.15, ga, 0.3), V(GOV_X-0.15, PIT+0.5, 0.3), ...Array.from({length:7}, (_, k) => { const q = Math.PI + Math.PI*k/6; return V(GOV_X + 0.15*Math.cos(q), PIT+0.5 + 0.15*Math.sin(q), 0.3); }), V(GOV_X+0.15, MR+0.5, 0.3)]);
+  govArm.position.set(GOV_X - 0.03, ga - y, 0.3);
+  const P = o => o.getWorldPosition(new THREE.Vector3());
+  KIT_WIRED.forEach(k => k.l.geometry.setFromPoints([P(k.a), P(k.b)]));
+  const H = P(hubAnt).add(V(0, 0.1, 0));
+  KIT_RADIO.forEach(k => { k.l.geometry.setFromPoints([P(k.a), H]); k.l.computeLineDistances(); });
+  radioMat.dashOffset = -(now / 1000) * 0.6;
   const sh = playing ? Math.min(r[C.ac], 3) * 0.002 : 0;
   car.position.x = (Math.random()-0.5) * sh;
   if (camMode === 'car') { const dy = y - lastCarY; cam.position.y += dy; ctl.target.y += dy; }
@@ -329,6 +453,7 @@ function frame(now){
   $('r-tc').textContent = `${Math.round(r[C.tc]).toLocaleString('es-AR')} N`; $('r-x').textContent = `${Math.round(x*1000)} mm`;
   D.wires.forEach((k, i) => $('w-'+k).classList.toggle('on', !!w[i]));
   const rect = canvas.getBoundingClientRect(), placed = [];
+  $('labels').hidden = !renderer;
   LABELS.map(([, get], i) => {
     if (labelEls[i].hidden) return null;
     const p = get().getWorldPosition(new THREE.Vector3()).project(cam);
@@ -340,7 +465,7 @@ function frame(now){
     placed.push(l); l.el.style.left = l.x + 'px'; l.el.style.top = l.y + 'px';
   });
   ctl.update();
-  renderer.render(scene, cam);
+  if (renderer) renderer.render(scene, cam);
   drawHead(t);
   requestAnimationFrame(frame);
 }
@@ -429,6 +554,7 @@ async function boot(){
   $('spd').addEventListener('change', e => speed = +e.target.value);
   $('scrub').addEventListener('input', e => { t = (+e.target.value/1000) * dur(D.scenarios[sc]); });
   document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click', () => { const y = row(D.scenarios[sc], t)[C.y]; lastCarY = y; setCam(b.dataset.cam, y); }));
+  ['xr','cut','cutpos'].forEach(id => $(id).addEventListener('input', applyView)); $('cut').addEventListener('change', applyView); applyView();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { speed = 0.25; $('spd').value = '0.25'; }
   $('wait').remove();
   route(); pick(0); renderRuns(); setCam('car', 0); resize();
