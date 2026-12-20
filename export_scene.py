@@ -15,7 +15,13 @@ SC = [("healthy", "Sano", None, 0), ("guide_wear", "Guiadores gastados", "guide_
       ("brake_drag", "Freno que roza", "brake_drag", 0.6), ("motor_bearing", "Rodamiento del motor", "motor_bearing", 0.6),
       ("rope_wear", "Cables gastados", "rope_wear", 0.6), ("roller_wear", "Rodillos de puerta gastados", "roller_wear", 0.6),
       ("belt_slack", "Correa de puerta floja", "belt_slack", 0.6), ("hanger_misalign", "Colgador desalineado", "hanger_misalign", 0.6),
-      ("dirty_sill", "Umbral sucio (piso 3)", "dirty_sill", 0.6), ("weak_closer", "Cerrador débil (piso 3)", "weak_closer", 0.6)]
+      ("dirty_sill", "Umbral sucio (piso 3)", "dirty_sill", 0.6), ("weak_closer", "Cerrador débil (piso 3)", "weak_closer", 0.6),
+      ("brake_oil", "Aceite en el tambor del freno", "brake_oil", 0.8), ("brake_lining", "Cintas de freno gastadas", "brake_lining", 0.8),
+      ("brake_stick", "Pernos del freno trabados", "brake_stick", 0.8), ("brake_spring", "Resorte del freno débil", "brake_spring", 0.8),
+      ("rail_joint", "Junta de riel desalineada (11 m)", "rail_joint", 0.8)]
+# which damage drawing (elevsim/damage.py, rec["dmg"]) belongs to each scenario
+DMG = {"guide_wear": "guide_wear", "roller_wear": "roller_wear", "dirty_sill": "dirty_sill", "brake_oil": "brake_mu",
+       "brake_lining": "brake_wear", "brake_stick": "brake_stick", "brake_spring": "brake_spring", "rail_joint": "rail_step"}
 WIRES = ("dir_up", "dir_down", "brake_release", "door_zone", "cmd_open", "cmd_close", "door_opened", "door_closed", "light_curtain")
 RATE = 100
 
@@ -91,7 +97,12 @@ def main(out_dir):
                 colors={k: "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in v) for k, v in GEO.COL.items()},
                 geo=geo_dict(),
                 wires=WIRES, rate=RATE, lids=lid_dict(p), terminals=terminal_list())
-            copy_meshes(out_dir)   # after the first plant: detail_hw writes its meshes while it builds
+        # this scenario's visible damage: only its plant draws it, so collect it into the shared scene
+        dk = DMG.get(key)
+        if dk:
+            for name, shapes in run.plant.vis.shapes.items():
+                if name in scene["bodies"]:
+                    scene["bodies"][name]["shapes"].extend(r for r in shapes if r.get("dmg") == dk)
         rec, frames = record(run, 3)
         K, tr = rec["kit"], rec["trace"]
         t0 = frames[0][0]
@@ -113,10 +124,16 @@ def main(out_dir):
                    level_mm=round(rec["level_err"] * 1000, 1), rows=rows, poses=poses)
         fn = f"trip_{key}.json"
         json.dump(out, open(os.path.join(out_dir, fn), "w"), separators=(",", ":"))
-        index.append(dict(key=key, label=label, severity=sev, file=fn, level_mm=out["level_mm"]))
+        index.append(dict(key=key, label=label, severity=sev, file=fn, level_mm=out["level_mm"], dmg=DMG.get(key)))
         print(key, len(rows), "frames, level", out["level_mm"], "mm, landing door 3 max", round(lmax, 3), "m",
               os.path.getsize(os.path.join(out_dir, fn)) // 1024, "KB", flush=True)
+    copy_meshes(out_dir)   # after every plant: detail_hw and damage write their meshes while they build
     scene["scenarios"] = index
+    # where the kit located the rail-joint knocks (experiments/rail_joint), for the viewer's marker
+    rj = os.path.join(os.path.dirname(os.path.abspath(__file__)), "experiments", "rail_joint", "result.json")
+    if os.path.exists(rj):
+        R = json.load(open(rj))
+        scene["located"] = dict(rail_joint=dict(y=round(R["joint_found"], 2), trips=R["trips"]))
     scene["cols"] = ["t", "car_y", "car_v", "door_x", "i_hoist", "i_door", "acc_car", "acc_door", "T_car", "T_cw", "brake_gap_mm", *WIRES]
     json.dump(scene, open(os.path.join(out_dir, "scene.json"), "w"), separators=(",", ":"))
     print("scene", os.path.getsize(os.path.join(out_dir, "scene.json")) // 1024, "KB")

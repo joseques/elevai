@@ -11,6 +11,10 @@ FAULTS = {
     "brake_drag":    dict(scope="hoist",   note="brake does not fully lift: drags the drum while running"),
     "motor_bearing": dict(scope="hoist",   note="motor bearing damage: vibration at a bearing frequency, extra drag"),
     "rope_wear":     dict(scope="hoist",   note="worn/stretched ropes: lower stiffness, more bounce at stops"),
+    "brake_oil":     dict(scope="hoist",   note="gear oil on the brake drum: the linings lose friction"),
+    "brake_lining":  dict(scope="hoist",   note="worn brake linings not readjusted: longer plunger stroke, weaker spring"),
+    "brake_stick":   dict(scope="hoist",   note="rusty brake-arm pins / plunger: slow to lift and to apply"),
+    "brake_spring":  dict(scope="hoist",   note="brake spring losing force: lower holding torque"),
     "rail_joint":    dict(scope="hoist",   note="car rail joint out of line at one height (loose fishplate): a knock every pass"),
 }
 
@@ -33,6 +37,14 @@ def car_faults(name, sev):
         return dict(motor_bearing=sev)
     if name == "rope_wear":
         return dict(rope_k_mult=1 - 0.6 * sev)
+    if name == "brake_oil":
+        return dict(brake_mu=1 - 0.6 * sev)
+    if name == "brake_lining":
+        return dict(brake_wear=0.003 * sev)
+    if name == "brake_stick":
+        return dict(brake_stick=1200.0 * sev)
+    if name == "brake_spring":
+        return dict(brake_spring=1 - 0.45 * sev)
     if name == "rail_joint":
         return dict(rail_step=(RAIL_JOINT_Y, 0.0025 * sev))     # up to 2.5 mm step
     return {}
