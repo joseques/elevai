@@ -13,7 +13,7 @@ from .sensors import ClampCurrent
 from . import faults as F
 
 DT = 1e-3
-KIT_COLS = ("t", "i_hoist", "acc_car", "i_door", "acc_door",
+KIT_COLS = ("t", "i_hoist", "acc_car", "i_door", "acc_door", "i_brake", "acc_mr",
             "dir_up", "dir_down", "brake_release", "door_zone", "floor", "load_kg",
             "cmd_open", "cmd_close", "door_opened", "door_closed", "obstacle", "light_curtain")
 COL = {k: i for i, k in enumerate(KIT_COLS)}
@@ -27,17 +27,20 @@ def make_landings(n, building_seed):
 
 
 class Run:
-    def __init__(self, fault=None, severity=0.0, fault_floor=3, seed=0, building_seed=7, trace=False, visuals=True):
+    def __init__(self, fault=None, severity=0.0, fault_floor=3, seed=0, building_seed=7, trace=False, visuals=True,
+                 mode="vvvf", extra_faults=None):
         self.rng = rng = np.random.default_rng(seed)
         n = int(HOIST["floors"].value)
         self.landings = make_landings(n, building_seed)
         if fault and F.FAULTS[fault]["scope"] == "landing":
             self.landings[fault_floor] = F.landing_faults(fault, severity, self.landings[fault_floor])
         cf = F.car_faults(fault, severity) if fault and F.FAULTS[fault]["scope"] in ("car", "hoist") else {}
+        cf = {**cf, **(extra_faults or {})}    # direct plant parameters (e.g. brake wear state)
         self.plant = ElevatorPlant(HOIST, DOOR, rng, self.landings, faults=cf, start_floor=0, dt=DT, visuals=visuals)
-        self.bus = Bus(); self.drive = Drive(HOIST, DT)
+        self.bus = Bus(); self.drive = Drive(HOIST, DT, mode)
         self.clamp_h = ClampCurrent(rng, 0.15, 50.0, DT)
         self.clamp_d = ClampCurrent(rng, SENSORS["current_noise_a"], SENSORS["current_lpf_hz"], DT)
+        self.clamp_b = ClampCurrent(rng, 0.004, 200.0, DT)      # small clamp on the brake coil wire
         self.floor, self.t, self.load = 0, 0.0, 0.0
         self.trace = trace
 
@@ -47,11 +50,13 @@ class Run:
         acc_car = p.car_a + p.car_vibration() + 0.05 * self.rng.standard_normal()
         acc_door = p.door_a + p.door_roughness() + SENSORS["accel_noise_ms2"] * self.rng.standard_normal()
         rows.append((self.t, self.clamp_h.read(i_h), acc_car, self.clamp_d.read(i_d), acc_door,
-                     *[b.read(k, 0) for k in KIT_COLS[5:]]))
+                     self.clamp_b.read(p.i_brake), p.mr_vibration(),
+                     *[b.read(k, 0) for k in KIT_COLS[7:]]))
         if tr is not None:
             tr.append((self.t, p.car_y, p.car_v, p.door_x, p.door_v, p.T_car, p.T_cw, self.drive.torque, i_h, i_d))
 
-    def trip(self, dest=None):
+    def trip(self, dest=None, doors=True):
+        """One trip. doors=False skips the door cycle (faster, for hoist-only studies)."""
         rng, p, b = self.rng, self.plant, self.bus
         n = int(HOIST["floors"].value); FH = HOIST["floor_height"].value
         if dest is None:
@@ -78,9 +83,19 @@ class Run:
             p.step(tau, dtq)
             self._sample(rows, i_h, 0.0, tr)
             self.t += DT; steps += 1
+        # settle: the car hangs on the brake with the motor off (rollback shows here)
+        for _ in range(300):
+            p.set_brake(True); p.step(0.0, 0.0)
+            self._sample(rows, 0.0, 0.0, tr)
+            self.t += DT
         level_err = p.car_y - dest * FH
         b.drive(self.t, "floor", dest)
         travel_steps = len(rows)
+        if not doors:
+            self.floor = dest
+            self.t += float(rng.uniform(5, 30))
+            return dict(dest=dest, origin=origin, level_err=level_err, travel_steps=travel_steps, stuck=steps >= 60000,
+                        kit=np.array(rows, dtype=float), trace=tr, load_before=self.load, load=self.load)
         # ---- door cycle at the floor (passengers change, load changes) ----
         dwell = float(rng.uniform(2.0, 4.0))
         curtain = rng.random() < 0.08

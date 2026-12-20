@@ -11,7 +11,11 @@ FAULTS = {
     "brake_drag":    dict(scope="hoist",   note="brake does not fully lift: drags the drum while running"),
     "motor_bearing": dict(scope="hoist",   note="motor bearing damage: vibration at a bearing frequency, extra drag"),
     "rope_wear":     dict(scope="hoist",   note="worn/stretched ropes: lower stiffness, more bounce at stops"),
+    "rail_joint":    dict(scope="hoist",   note="car rail joint out of line at one height (loose fishplate): a knock every pass"),
 }
+
+
+RAIL_JOINT_Y = 11.0       # m above floor 0: between floors 3 and 4, at a fishplate
 
 
 def car_faults(name, sev):
@@ -29,6 +33,8 @@ def car_faults(name, sev):
         return dict(motor_bearing=sev)
     if name == "rope_wear":
         return dict(rope_k_mult=1 - 0.6 * sev)
+    if name == "rail_joint":
+        return dict(rail_step=(RAIL_JOINT_Y, 0.0025 * sev))     # up to 2.5 mm step
     return {}
 
 

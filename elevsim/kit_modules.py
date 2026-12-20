@@ -18,11 +18,12 @@ class Module:
 
 
 MODULES = [
-    Module("base", "machine room", "base", ["t"], power="mains (controller 24 V aux)"),
+    Module("base", "machine room", "base", ["t", "acc_mr"], power="mains (controller 24 V aux)"),
     Module("controller_tap", "controller terminals", "wired",
            ["dir_up", "dir_down", "brake_release", "door_zone", "floor", "load_kg",
             "cmd_open", "cmd_close", "door_opened", "door_closed", "obstacle", "light_curtain"]),
     Module("hoist_clamp", "hoist motor phase", "wired", ["i_hoist"]),
+    Module("brake_clamp", "brake coil wire", "wired", ["i_brake"]),
     Module("car_top", "car roof", "radio", ["acc_car", "i_door", "acc_door"], power="car lighting circuit"),
     Module("counterweight", "counterweight frame", "radio", ["acc_cw"], simulated=False, power="battery"),
     Module("pit", "pit floor, by the buffers", "radio", ["acc_pit", "buffer_hit"], simulated=False, power="pit socket"),

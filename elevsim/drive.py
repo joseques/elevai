@@ -1,13 +1,21 @@
 """Software model of the hoist side of the elevator controller: a VVVF drive with a speed loop,
 a distance-to-go speed profile from the motor encoder, door-zone vanes for the final leveling,
 and the brake sequence. Like a real retrofit, it positions on the encoder and therefore does
-not see rope stretch: that shows up as leveling error."""
+not see rope stretch: that shows up as leveling error.
+
+mode "vvvf": the drive stops the car and the brake only holds it (closes at zero speed).
+mode "two_speed": the old two-speed AC machine common in Buenos Aires. It slows to the low
+winding speed, and at the leveling vane the motor is cut and the brake drops: the brake stops
+the car, so how far it slides depends on the brake."""
 import math
 
 
 class Drive:
-    def __init__(self, hp, dt):
-        self.hp, self.dt = hp, dt
+    LOW_SPEED = 0.25          # m/s, low winding of a two-speed motor
+    STOP_AHEAD = 0.075        # m before the floor where a two-speed controller cuts the motor (set at install)
+
+    def __init__(self, hp, dt, mode="vvvf"):
+        self.hp, self.dt, self.mode = hp, dt, mode
         v = lambda k: hp[k].value
         self.R, self.N, self.eta = v("sheave_radius"), v("gear_ratio"), v("gear_efficiency")
         self.vmax, self.acc, self.vlev = v("rated_speed"), v("accel"), v("leveling_speed")
@@ -33,14 +41,17 @@ class Drive:
         bus.drive(t, "dir_up", int(self.dir > 0)); bus.drive(t, "dir_down", int(self.dir < 0))
         if self.state == "PRETORQUE":
             v_target = 0.0
-            if self.timer > 0.25:
+            brake = self.timer < 0.05          # lift the brake early: the coil needs ~0.3 s
+            if self.timer > 0.45:
                 self.state, self.timer = "RUN", 0.0
         elif self.state == "RUN":
             brake = False
             d = (self.target - pos) * self.dir
             v_target = min(self.vmax, math.sqrt(max(2 * self.acc * 0.85 * max(d - 0.03, 0.0), 0.0)))
-            v_target = max(v_target, self.vlev)
-            if d < 0.03 or in_zone and d < 0.06:
+            v_target = max(v_target, self.vlev if self.mode == "vvvf" else self.LOW_SPEED)
+            if self.mode == "two_speed" and d < self.STOP_AHEAD:
+                self.state, self.timer = "STOP", 0.0
+            elif d < 0.03 or in_zone and d < 0.06:
                 self.state, self.timer = "LEVEL", 0.0
         elif self.state == "LEVEL":
             brake = False
@@ -48,7 +59,7 @@ class Drive:
             if in_zone and abs(self.target - pos) < 0.04 or self.timer > 4.0:
                 self.state, self.timer = "STOP", 0.0
         elif self.state == "STOP":
-            brake = self.timer > 0.15
+            brake = self.timer > 0.15 or self.mode == "two_speed"
             v_target = 0.0
             if self.timer > 0.5:
                 self.state = "IDLE"
@@ -62,7 +73,11 @@ class Drive:
             self.integ += e * self.dt
         tau = self.pre + 2.2 * e + 9.0 * self.integ
         tau = max(-60.0, min(60.0, tau))
+        if self.mode == "two_speed" and self.state == "STOP":
+            tau, self.integ, self.v_ref = 0.0, 0.0, 0.0     # contactors open: the motor is off
         self.torque = tau
         bus.drive(t, "brake_release", int(not brake))
         current = math.sqrt(self.imag ** 2 + (tau / self.kt) ** 2)
+        if self.mode == "two_speed" and self.state == "STOP":
+            current = 0.0
         return tau, current, brake

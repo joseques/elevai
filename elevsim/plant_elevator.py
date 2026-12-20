@@ -32,6 +32,8 @@ class ElevatorPlant:
     def __init__(self, hp, dp, rng, landings, faults=None, load_kg=0.0, start_floor=0, dt=1e-3, visuals=True):
         self.hp, self.dp, self.rng, self.dt, self.landings = hp, dp, rng, dt, landings
         self.f = {**dict(guide_wear=0.0, brake_drag=0.0, motor_bearing=0.0, rope_k_mult=1.0,
+                         brake_wear=0.0, brake_mu=1.0, brake_spring=1.0, brake_stick=0.0,
+                         rail_step=None,
                          friction_mult=1.0, flat_spot_amp=0.0, roughness_mult=1.0, belt_k_mult=1.0,
                          backlash=0.0, misalign=0.0), **(faults or {})}
         v = lambda k: hp[k].value
@@ -84,6 +86,18 @@ class ElevatorPlant:
             self._joint(chrono.ChLinkLockPrismatic(), b, ground, pos, horiz)
             self.shoes.append((b, sgn, pos[0], b.AddAccumulator()))
         self.brake_cmd, self.brake_on, self.brake_angle = True, True, 0.0
+        # brake magnet coil: flux linkage, current, and what the brake did on this step
+        self.coil_lam, self.i_brake = 0.0, 0.0
+        # coil resistance follows its temperature, the supply moves with the mains
+        self.B_R = 240.0 * (1 + 0.06 * rng.standard_normal())
+        self.B_V = 180.0 * (1 + 0.03 * rng.standard_normal())
+        self.brake_fn = [0.0, 0.0]          # normal force of each shoe on the drum, N
+        self.brake_slip = False             # drum turning under closed shoes
+        self.brake_power = 0.0              # friction power at the drum, W
+        self.brake_energy = 0.0             # friction energy since start, J
+        self._ring_t0, self._ring_v = None, 0.0
+        self._knocks = []                   # (time, amplitude) of guide shoes crossing a stepped rail joint
+        self._prev_car_y = None
         # overspeed governor + tension pulley (turned by the car), deflector (turned by the counterweight)
         self.gov = self._body("gov", 8.0, GEO.GOV, inertia=0.08)
         self._joint(chrono.ChLinkLockRevolute(), self.gov, ground, GEO.GOV, about_mz)
@@ -279,32 +293,128 @@ class ElevatorPlant:
         knock = 0.0
         if self.f["guide_wear"] > 0 and abs(vc) > 0.05:
             knock = 400 * self.f["guide_wear"] * self.rng.standard_normal() * min(abs(vc), 1.0)
+        rs = self.f["rail_step"]
+        if rs is not None and self._prev_car_y is not None:
+            yj, step = rs
+            for off in self.GUIDE_OFFSETS:                     # upper and lower guide shoes on the car
+                a, b = self._prev_car_y + off, yc + off
+                if (a - yj) * (b - yj) < 0:
+                    self._knocks.append((self.sys.GetChTime(), 250.0 * step * 1000 * abs(vc) / 1.0))
+                    knock += 4000.0 * step * 1000 * math.copysign(1.0, vc)
+        self._prev_car_y = yc
         Fc = Tc - fr_c * math.tanh(vc / 0.003) + knock
         Fw = Tw - fr_w * math.tanh(vw / 0.003)
         tau_s = (Tw - Tc) * R - 30.0 * om                      # rope torques + bearing loss at the sheave
         return Fc, Fw, tau_s
 
+    GUIDE_OFFSETS = (3.12, -0.42)            # guide shoes above / below the car floor (geometry.build_car)
+
+    # Brake: a DC magnet lifts both arms against one compression spring; the shoes press on the
+    # drum through riveted linings. Numbers are effective values at the shoe (lever ratio folded in).
+    B_V, B_R = 180.0, 240.0                  # coil supply (V) and resistance (ohm)
+    B_L0, B_L1, B_GC = 10.0, 115.6, 0.002    # L(g) = L0 + L1*gc/(g+gc), H; g = magnet air gap, m
+    B_GMIN, B_OPEN = 0.0002, 0.0012          # residual gap at the open stop; shoe travel to the stop, m
+    B_FS, B_KS = 1500.0, 1.25e5              # spring force on each shoe at new-lining contact (N), rate (N/m)
+    B_MU = 0.0694                            # effective friction: new brake holds 1500 N*m at the sheave
+    B_FSAT = 3500.0                          # magnet force limit from saturation, N per arm
+    B_SUPP = 600.0                           # suppressor across the coil when it is switched off, ohm
+
+    def _gap(self, u):
+        return max(self.B_GMIN, self.B_GMIN + (self.B_OPEN - u))
+
+    def _L(self, g):
+        return self.B_L0 + self.B_L1 * self.B_GC / (g + self.B_GC)
+
+    def brake_capacity(self):
+        """Torque the closed brake can hold, referred to the sheave (N*m), from the spring force at
+        the worn-lining contact point and the lining friction. Ground truth, not seen by the kit."""
+        f = self.f
+        Fs = f["brake_spring"] * (self.B_FS - self.B_KS * f["brake_wear"])
+        return 2 * self.B_MU * f["brake_mu"] * max(Fs, 0.0) * GEO.DRUM_R * self.N
+
     def _brake(self):
-        """Shoe dynamics; returns the drum torque at the rotor (rotor axis)."""
-        N = self.N
-        for b, sgn, x_rest, acc in self.shoes:
-            u = sgn * (b.GetPos().x - x_rest); du = sgn * b.GetPosDt().x
-            F = (2500.0 if not self.brake_cmd else 0.0) - 1500.0 - 2e4 * u - 200 * du   # magnet vs. spring (opening direction)
-            if u < 0:
-                F += -1e6 * u - 2000 * du                      # shoe pressed on the drum
-            if u > 0.0012:
-                F += -1e6 * (u - 0.0012) - 2000 * du           # magnet stop
-            b.EmptyAccumulator(acc); b.AccumulateForce(acc, V(sgn * F, 0, 0), b.GetPos(), False)
-        engaged = all(g < 1e-4 for g in self.brake_gap)
-        if engaged and not self.brake_on:
-            self.brake_angle = self.sheave_angle
-        self.brake_on = engaged
+        """Coil, magnet, spring and shoe dynamics; returns the drum torque at the rotor (rotor axis).
+
+        The shoes are stiff (lining contact, magnet stop) and the magnet is a negative spring, so each
+        shoe is integrated here as one degree of freedom with 20 substeps per step; the Chrono shoe
+        bodies are then moved to that position (they carry no other force)."""
+        N, dt, f = self.N, self.dt, self.f
+        if not hasattr(self, "_bu"):
+            self._bu, self._bv, self._ring = [0.0, 0.0], [0.0, 0.0], 0.0
+        wear, n_sub = f["brake_wear"], 20
+        h = dt / n_sub
+        m = 20.0                                                  # arm + shoe, moving mass at the shoe
+        fn_acc = [0.0, 0.0]
+        for _ in range(n_sub):
+            g = self._gap(0.5 * (self._bu[0] + self._bu[1]))
+            V_coil = self.B_V if not self.brake_cmd else -self.B_SUPP * self.i_brake
+            self.coil_lam = max(0.0, self.coil_lam + (V_coil - self.B_R * self.i_brake) * h)
+            self.i_brake = self.coil_lam / self._L(g)
+            F_mag = min(0.5 * self.i_brake ** 2 * self.B_L1 * self.B_GC / (g + self.B_GC) ** 2, self.B_FSAT)
+            for k in (0, 1):
+                u, du = self._bu[k], self._bv[k]
+                F = F_mag - f["brake_spring"] * (self.B_FS + self.B_KS * u) - 60 * du
+                n = 0.0
+                if u < -wear:
+                    if self.brake_fn[k] == 0.0 and du < -0.005:
+                        self._ring = max(self._ring, -du)            # lining hits the drum: a click
+                    n = max(0.0, 2e7 * (-wear - u) - 3000 * du)
+                    F += n
+                if u > self.B_OPEN:
+                    F += -2e7 * (u - self.B_OPEN) - 3000 * du
+                fs = f["brake_stick"]                                # pins and plunger: Coulomb friction
+                if abs(du) > 1e-5:
+                    F -= fs * math.copysign(1.0, du)
+                elif abs(F) > fs:
+                    F -= fs * math.copysign(1.0, F)
+                else:
+                    F, du = 0.0, 0.0
+                du += F / m * h
+                self._bv[k], self._bu[k] = du, u + du * h
+                fn_acc[k] += n / n_sub
+                self.brake_fn[k] = n
+        for (b, sgn, x_rest, acc), u, du in zip(self.shoes, self._bu, self._bv):
+            b.SetPos(V(x_rest + sgn * u, b.GetPos().y, b.GetPos().z)); b.SetPosDt(V(sgn * du, 0, 0))
+            b.EmptyAccumulator(acc)
+        fn = fn_acc
+        self.brake_fn = fn
+        fsum = fn[0] + fn[1]
         th, om = self.sheave_angle, self.sheave_omega
-        if self.brake_on:
+        cap = self.B_MU * f["brake_mu"] * fsum * GEO.DRUM_R * N   # sheave side
+        engaged = fn[0] > 1.0 and fn[1] > 1.0
+        if engaged and not self.brake_on:
+            self.brake_angle = th
+        self.brake_on = engaged
+        self.brake_slip = False
+        if engaged:
             tau_s = -5e5 * (th - self.brake_angle) - 5e3 * om
+            if abs(tau_s) > cap:                                  # slips: kinetic friction, re-anchor
+                tau_s = -cap * math.tanh(om / 0.002) if abs(om) > 1e-4 else math.copysign(cap, tau_s)
+                self.brake_angle = th
+                self.brake_slip = abs(om) > 1e-4
         else:
-            tau_s = -self.f["brake_drag"] * self.hp["brake_torque"].value * 0.15 * math.tanh(om / 0.02)
+            tau_s = -cap * math.tanh(om / 0.02)                   # a shoe still rubbing (incomplete lift)
+        tau_s += -f["brake_drag"] * self.hp["brake_torque"].value * 0.15 * math.tanh(om / 0.02)
+        self.brake_power = abs(tau_s * om) if (self.brake_slip or fsum > 0 and not engaged or f["brake_drag"] > 0) else 0.0
+        self.brake_energy += self.brake_power * dt
         return tau_s / N                                       # drum is on the rotor shaft
+
+    def mr_vibration(self):
+        """Machine-room bedplate acceleration seen by the base unit (m/s^2): the click of the shoes
+        landing on the drum (a 300 Hz ring), rubbing linings, gear mesh and background."""
+        t = self.sys.GetChTime()
+        if self._ring_t0 is None or (getattr(self, "_ring", 0.0) > 0 and self._ring_v != self._ring):
+            if getattr(self, "_ring", 0.0) > 0:
+                self._ring_t0, self._ring_v = t, self._ring
+        click = 0.0
+        if self._ring_t0 is not None:
+            tau = t - self._ring_t0
+            click = 60.0 * self._ring_v * math.exp(-tau / 0.012) * math.sin(2 * math.pi * 300 * tau)
+            if tau > 0.08:
+                self._ring_t0, self._ring, self._ring_v = None, 0.0, 0.0
+        rub = 0.02 * math.sqrt(self.brake_power) * self.rng.standard_normal() if self.brake_power > 1.0 else 0.0
+        mesh = 0.05 * abs(self.sheave_omega) * math.sin(self.N * abs(self.sheave_angle))
+        return click + rub + mesh + (0.02 + 0.05 * abs(self.sheave_omega)) * self.rng.standard_normal()
 
     def _door_forces(self):
         p, f = self.dp, self.f
@@ -375,7 +485,13 @@ class ElevatorPlant:
         if self.f["motor_bearing"] > 0 and abs(self.sheave_omega) > 0.1:
             w_motor = abs(self.sheave_omega) * self.N
             bearing = 0.25 * self.f["motor_bearing"] * math.sin(3.2 * w_motor * self.sys.GetChTime())
-        return base * self.rng.standard_normal() + bearing
+        t = self.sys.GetChTime()
+        joint = 0.0
+        for t0, amp in self._knocks[-4:]:
+            tau = t - t0
+            if 0 <= tau < 0.15:
+                joint += amp * 0.01 * math.exp(-tau / 0.02) * math.sin(2 * math.pi * 45 * tau)
+        return base * self.rng.standard_normal() + bearing + joint
 
     def door_roughness(self):
         return 0.15 * self.f["roughness_mult"] * abs(self.door_v) / 0.3 * self.rng.standard_normal()
