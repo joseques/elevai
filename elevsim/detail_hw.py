@@ -3,6 +3,8 @@
 Hooked from geometry.build_static / build_car / build_cw. Every function adds Chrono visual shapes
 (through the Visuals helper) on the body the part is fixed to; nothing here changes the physics.
 
+All of it is batched into one triangle mesh per body and colour (see _Hw).
+
 What is drawn
 - Rope terminations at the car and counterweight hitches, one per rope: wedge socket (body, wedge
   side plates, pin), the rope tail coming out of the socket and held to the live rope by 3 U-bolt
@@ -18,7 +20,6 @@ What is drawn
 The machine (bedplate, gearbox, motor, brake, sheave) is not touched here.
 """
 import math
-import pychrono as chrono
 
 SQ3 = math.sqrt(3.0)
 ROPE_DX = (-0.045, -0.015, 0.015, 0.045)      # the 4 hoist ropes across x at each hitch
@@ -26,34 +27,150 @@ SOCKET_TOP = 0.32                             # rope enters the socket this far 
 CW_SOCKET_TOP = 0.07
 
 
-def _rot(axis, a):
-    return {"x": chrono.QuatFromAngleX, "y": chrono.QuatFromAngleY, "z": chrono.QuatFromAngleZ}[axis](a)
+def _axis_rot(axis, a):
+    """3x3 rotation by angle a about the global axis 'x', 'y' or 'z'."""
+    c, s = math.cos(a), math.sin(a)
+    return {"x": ((1, 0, 0), (0, c, -s), (0, s, c)),
+            "y": ((c, 0, s), (0, 1, 0), (-s, 0, c)),
+            "z": ((c, -s, 0), (s, c, 0), (0, 0, 1))}[axis]
+
+
+def _mul(R, v):
+    return tuple(R[i][0] * v[0] + R[i][1] * v[1] + R[i][2] * v[2] for i in range(3))
+
+
+def _norm(v):
+    L = math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+    return (v[0] / L, v[1] / L, v[2] / L)
+
+
+def _frame(d):
+    """Two unit vectors perpendicular to the unit vector d."""
+    a = (1, 0, 0) if abs(d[0]) < 0.9 else (0, 1, 0)
+    u = _norm((d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]))
+    w = (d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0])
+    return u, w
 
 
 class _Hw:
-    """Hardware drawn on one body with global coordinates."""
+    """Hardware on one body. Thousands of small parts would be thousands of draw calls, so every
+    part is triangulated here and the body gets one triangle mesh per colour (written to
+    assets/meshes/hw_<body>_<colour>.obj and loaded like the CAD meshes, so the web viewer gets it too).
+    Coordinates are global; the mesh is stored relative to the body's starting position."""
 
     def __init__(self, vis, body, name):
         self.v, self.b, self.n = vis, body, name
+        self.tris = {}          # colour -> list of (p0, p1, p2, n0, n1, n2)
 
-    def box(self, size, pos, c, rot=None):
-        self.v.box(self.b, self.n, size, pos, c, None, rot)
+    def _tri(self, c, p, n):
+        self.tris.setdefault(c, []).append((p[0], p[1], p[2], n[0], n[1], n[2]))
+
+    def box(self, size, pos, c, R=None):
+        hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
+        R = R or ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+        P = lambda x, y, z: tuple(a + b for a, b in zip(pos, _mul(R, (x * hx, y * hy, z * hz))))
+        for ax in range(3):
+            for s in (-1, 1):
+                n = _mul(R, tuple(s if i == ax else 0 for i in range(3)))
+                o = [i for i in range(3) if i != ax]
+                q = []
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    k = [0, 0, 0]; k[ax] = s; k[o[0]] = a; k[o[1]] = b * s * (1 if ax != 1 else -1)
+                    q.append(P(*k))
+                self._quad(c, q, n)
+
+    def _quad(self, c, q, n):
+        # wind counter-clockwise seen from n
+        e1 = [q[1][i] - q[0][i] for i in range(3)]; e2 = [q[2][i] - q[0][i] for i in range(3)]
+        cr = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+        if cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0:
+            q = q[::-1]
+        self._tri(c, (q[0], q[1], q[2]), (n, n, n))
+        self._tri(c, (q[0], q[2], q[3]), (n, n, n))
+
+    def _tube(self, c, a, b, r, nseg=None):
+        d = [b[i] - a[i] for i in range(3)]
+        L = math.sqrt(sum(x * x for x in d))
+        if L < 1e-7:
+            return
+        d = tuple(x / L for x in d)
+        u, w = _frame(d)
+        n = nseg or (6 if r < 0.004 else 8 if r < 0.012 else 12)
+        ring = []
+        for k in range(n):
+            t = 2 * math.pi * k / n
+            nv = tuple(math.cos(t) * u[i] + math.sin(t) * w[i] for i in range(3))
+            ring.append(nv)
+        A = [tuple(a[i] + r * nv[i] for i in range(3)) for nv in ring]
+        B = [tuple(b[i] + r * nv[i] for i in range(3)) for nv in ring]
+        nd = tuple(-x for x in d)
+        for k in range(n):
+            j = (k + 1) % n
+            self._tri(c, (A[k], A[j], B[j]), (ring[k], ring[j], ring[j]))
+            self._tri(c, (A[k], B[j], B[k]), (ring[k], ring[j], ring[k]))
+            self._tri(c, (a, A[j], A[k]), (nd, nd, nd))
+            self._tri(c, (b, B[k], B[j]), (d, d, d))
 
     def cyl(self, r, h, pos, axis, c):
-        self.v.cyl(self.b, self.n, r, h, pos, axis, c)
+        i = "xyz".index(axis)
+        a = list(pos); b = list(pos); a[i] -= h / 2; b[i] += h / 2
+        self._tube(c, tuple(a), tuple(b), r)
 
     def seg(self, a, b, r, c):
-        self.v.seg(self.b, self.n, a, b, r, c)
+        self._tube(c, a, b, r)
 
-    def sph(self, r, pos, c):
-        self.v.sphere(self.b, self.n, r, pos, c)
+    def sph(self, r, pos, c, nlat=4, nlon=6):
+        pts = lambda la, lo: (math.cos(la) * math.cos(lo), math.sin(la), math.cos(la) * math.sin(lo))
+        for i in range(nlat):
+            la0, la1 = -math.pi / 2 + math.pi * i / nlat, -math.pi / 2 + math.pi * (i + 1) / nlat
+            for j in range(nlon):
+                lo0, lo1 = 2 * math.pi * j / nlon, 2 * math.pi * (j + 1) / nlon
+                n = [pts(la0, lo0), pts(la0, lo1), pts(la1, lo1), pts(la1, lo0)]
+                p = [tuple(pos[k] + r * v[k] for k in range(3)) for v in n]
+                self._tri(c, (p[0], p[2], p[1]), (n[0], n[2], n[1]))
+                self._tri(c, (p[0], p[3], p[2]), (n[0], n[3], n[2]))
+
+    def flush(self):
+        """Write one OBJ per colour and add it to the body."""
+        from . import geometry as G
+        import os
+        p0 = self.b.GetPos()
+        o = (p0.x, p0.y, p0.z)
+        os.makedirs(os.path.join(G.MESH_ROOT, "meshes"), exist_ok=True)
+        for c in sorted(self.tris):
+            rel = f"meshes/hw_{self.n}_{c}.obj"
+            lines = [f"# ElevAI hardware detail ({self.n}, {c}): generated by elevsim/detail_hw.py"]
+            vi, ni, vs, ns, fs = {}, {}, [], [], []
+            def idx(table, out, key, fmt):
+                if key not in table:
+                    table[key] = len(out) + 1
+                    out.append(fmt % key)
+                return table[key]
+            for a, b, cc, na, nb, nc in self.tris[c]:
+                f = []
+                for p, nv in ((a, na), (b, nb), (cc, nc)):
+                    kv = (round(p[0] - o[0], 4) + 0.0, round(p[1] - o[1], 4) + 0.0, round(p[2] - o[2], 4) + 0.0)
+                    kn = (round(nv[0], 3) + 0.0, round(nv[1], 3) + 0.0, round(nv[2], 3) + 0.0)
+                    f.append(f"{idx(vi, vs, kv, 'v %.4f %.4f %.4f')}//{idx(ni, ns, kn, 'vn %.3f %.3f %.3f')}")
+                fs.append("f " + " ".join(f))
+            lines += vs + ns + fs
+            text = "\n".join(lines) + "\n"
+            path = os.path.join(G.MESH_ROOT, rel)
+            try:
+                old = open(path, encoding="utf-8").read()
+            except OSError:
+                old = None
+            if old != text:
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+            self.v.mesh(self.b, self.n, rel, c, o)
 
     def hexnut(self, pos, axis, f, h, c="steel"):
         """Hexagon prism (nut or bolt head), across-flats f, height h along axis."""
         w = f / SQ3
         size = {"x": (h, f, w), "y": (f, h, w), "z": (f, w, h)}[axis]
         for k in range(3):
-            self.box(size, pos, c, _rot(axis, k * math.pi / 3))
+            self.box(size, pos, c, _axis_rot(axis, k * math.pi / 3))
 
     def bolt(self, pos, axis, sign, f=0.019, c="steel", stud=0.012, washer=True):
         """Bolt head (or nut) seated on a face at pos, sticking out towards sign along axis."""
@@ -78,7 +195,7 @@ class _Hw:
         turned 45 deg centred on the inside corner, so the part outside the members reads as a
         triangle. (dx, dy) point from the corner into the open side of the joint. Three rivets."""
         cx, cy = corner
-        self.box((size, size, t), (cx, cy, z), c, _rot("z", math.pi / 4))
+        self.box((size, size, t), (cx, cy, z), c, _axis_rot("z", math.pi / 4))
         s = size * 0.707
         zr = z + zs * (t / 2 + 0.002)
         for a, b in ((0.5, 0.14), (0.14, 0.5), (0.27, 0.27)):
@@ -186,6 +303,7 @@ def build_static(vis, ground):
     for x in (c["x0"] + 0.04, c["x1"] - 0.04):
         for z in (c["z0"] + 0.04, c["z1"] - 0.04):
             h.bolt((x, G.MR + 0.1, z), "y", 1, f=0.02, stud=0.014)
+    h.flush()
 
 
 # ---------------- car: rope terminations, sling joints, governor rope clamp ----------------
@@ -226,6 +344,7 @@ def build_car(vis, car, y0):
         h.hexnut((gx + 0.018, Y(gy + dy), gz - 0.018), "z", 0.013, 0.008)
         h.hexnut((gx + 0.018, Y(gy + dy), gz + 0.018), "z", 0.013, 0.008)
     h.box((0.03, 0.03, 0.03), (gx + 0.03, Y(gy - 0.045), gz), "red")          # tripping lever link
+    h.flush()
 
 
 # ---------------- counterweight: rope terminations, frame joints ----------------
@@ -248,3 +367,4 @@ def build_cw(vis, cw):
             for by in (hh / 2 + 0.06, hh / 2 + 0.12, -hh / 2 - 0.06, -hh / 2 - 0.12):
                 h.bolt((X + sx, Y0 + by, Z + zf + zs * 0.004), "z", zs, f=0.018, stud=0.0)
             h.rivet_row((X + sx, Y0 - hh / 2 + 0.1, Z + zf + zs * 0.004), (X + sx, Y0 + hh / 2 - 0.1, Z + zf + zs * 0.004), 10)
+    h.flush()

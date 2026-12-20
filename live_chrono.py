@@ -636,6 +636,7 @@ steps_per_frame = max(1, int(round(1 / (FPS * p.dt))))
 count = [0]
 clock = dict(wall0=time.time(), sim0=p.sys.GetChTime())
 shot_done = [False]
+fstat = dict(n=0, t0=time.time())     # rendered frames, for the rate printed with --shot
 orig = p.step
 
 
@@ -674,6 +675,7 @@ def step(*a):
     if count[0] % steps_per_frame:
         return
     frame()
+    fstat["n"] += 1
     while state["paused"]:
         frame(); time.sleep(1 / FPS)
         clock_reset()
@@ -683,7 +685,8 @@ def step(*a):
         if backend == "vsg":
             vis.Render()                          # VSG writes the image on the next frame
         shot_done[0] = True
-        print(f"captura: {args.shot}" + (f" ({vis.GetRenderingFPS():.0f} fps)" if backend == "vsg" else ""))
+        dt = time.time() - fstat["t0"]
+        print(f"captura: {args.shot} ({fstat['n'] / dt:.0f} cuadros/s en {dt:.1f} s)" if dt > 0 else f"captura: {args.shot}")
         if args.quit_after_shot:
             raise SystemExit
     lag = (p.sys.GetChTime() - clock["sim0"]) / state["speed"] - (time.time() - clock["wall0"])

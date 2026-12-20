@@ -1,3 +1,5 @@
 __pycache__/
 *.pkl
 viewer/meshes/
+# hardware detail meshes, rebuilt by elevsim/detail_hw.py on every run
+assets/meshes/hw_*.obj
