@@ -17,9 +17,8 @@ import { FloorIndicator } from "@/components/elevator/floor-indicator";
 import { SceneLoader } from "@/components/elevator/scene-loader";
 import { ScrollDriver } from "@/components/elevator/scroll-driver";
 import { Reveal } from "@/components/site/reveal";
+import { CONTACT_HREF, faults } from "@/lib/content";
 
-// TODO: reemplazar por el contacto real antes de publicar.
-const CONTACT_HREF = "mailto:hola@elevai.com.ar?subject=Piloto%20ElevAI";
 
 function Floor({
   id,
@@ -40,13 +39,6 @@ function Floor({
   );
 }
 
-const faults = [
-  { name: "Rodillos gastados", sensor: "Vibración", detail: "El colgador empieza a golpear en cada recorrido." },
-  { name: "Correa floja", sensor: "Corriente", detail: "El motor patina al arrancar y el pico de corriente se corre." },
-  { name: "Colgador desalineado", sensor: "Vibración + corriente", detail: "Roce en un tramo fijo del recorrido." },
-  { name: "Umbral sucio", sensor: "Corriente", detail: "Más fuerza para cerrar justo al final de la carrera." },
-  { name: "Cerrador débil", sensor: "Señales del controlador", detail: "La puerta de piso tarda más en confirmar cierre." },
-];
 
 export default function Home() {
   return (
@@ -69,6 +61,7 @@ export default function Home() {
             <a href="#fallas" className="hover:text-foreground">Qué detecta</a>
             <a href="#como" className="hover:text-foreground">Cómo funciona</a>
             <a href="#para-quien" className="hover:text-foreground">Para quién</a>
+            <a href="/cabina" className="text-primary hover:text-foreground">Versión B: subí a la cabina</a>
           </div>
           <Button asChild size="sm">
             <a href="#piloto">Sumarme al piloto</a>
