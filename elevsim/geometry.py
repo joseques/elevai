@@ -66,7 +66,7 @@ ROLLER_R = 0.025
 def _c(h): return ((h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255)
 COL = dict(concrete=_c(0xa9a59d), slab=_c(0x8d8880), block=_c(0xe3ddd2), earth=_c(0x7a5a3e), corridor=_c(0xbfb6a6),
            tile=_c(0xd8d2c6), frame=_c(0x8a9097), vent=_c(0x3a3f46), light=_c(0xfff2b0), wood=_c(0x8a6a4a),
-           steel=_c(0xb9bec4), rail=_c(0x5f646b), dark=_c(0x2b2e33), paint=_c(0x47637a), green=_c(0x4f6b4a),
+           steel=_c(0xb9bec4), rail=_c(0x5f646b), dark=_c(0x2b2e33), paint=_c(0x47637a), green=_c(0x4a7c82), ochre=_c(0xd9a321),
            car=_c(0xc8ccd1), cabin=_c(0xd9d2c3), door=_c(0xc9ccd0), landing=_c(0x9aa3ad), kit=_c(0xf5c400),
            belt=_c(0x1d1f22), cw=_c(0x50555c), motor=_c(0x2f5d8a), bronze=_c(0xb08d57), stripe=_c(0xf4f2ee),
            at40=_c(0x3c8dbc), rubber=_c(0x1a1a1a), red=_c(0xb3332f),
@@ -237,10 +237,11 @@ def build_static(vis, ground):
     S((0.7, 0.4, 0.05), (mx0 + 0.9, MR + 1.9, mz0 + WALL + 0.03), "vent")
     S((0.5, 0.05, 0.12), (cx, MR + MRH - 0.03, 0), "light")
     S((0.12, 0.2, mz1 - mz0 - 2 * WALL), (CAR_X, MR + MRH - 0.1, (mz0 + mz1) / 2), "paint")
-    # machine: steel beams on the slab, rubber pads, bedplate
+    # machine: concrete sleepers with steel channels across the hoistway walls, rubber pads, bedplate
     zA, zB = SHEAVE[2] - 0.35, MOTOR_Z + 0.2
     for bz in (zA, zB):
-        S((HX1 - HX0 + 0.4, 0.16, 0.1), (cx, MR + 0.08, bz), "paint")
+        S((HX1 - HX0 + 0.4, 0.11, 0.26), (cx, MR + 0.055, bz), "concrete")
+        S((HX1 - HX0 + 0.3, 0.05, 0.1), (cx, MR + 0.135, bz), "paint")
     for px in (SHEAVE[0] - 0.2, GEARBOX[0] + 0.3):
         for pz in (zA, zB):
             S((0.12, 0.04, 0.12), (px, MR + 0.18, pz), "rubber")
@@ -275,12 +276,17 @@ def build_static(vis, ground):
     vis.cyl(b, n, 0.08, 0.06, (ROTOR[0], ROTOR[1], MOTOR_Z + ml / 2 + 0.03), "z", "dark")
     # controller cabinet, kit and every cable: elevsim/wiring.py
     # governor stand and switch; deflector hangers under the slab; tension pulley frame in the pit
-    S((0.3, 0.4, 0.14), (GOV[0], MR + 0.2, GOV[2] - 0.12), "paint")
+    S((0.3, 0.06, 0.24), (GOV[0], MR + 0.03, GOV[2] - 0.05), "paint")
+    S((0.06, GOV[1] - MR - 0.06, 0.1), (GOV[0], (GOV[1] + MR) / 2, GOV[2] - 0.08), "rail")
+    vis.cyl(b, n, 0.035, 0.05, (GOV[0], GOV[1], GOV[2] + 0.055), "z", "ochre")              # shaft encoder
     S((0.1, 0.12, 0.08), (GOV[0] + 0.2, MR + 0.3, GOV[2] - 0.12), "dark")
     for dx in (-0.12, 0.12):
         S((0.06, 0.36, 0.06), (DEFL[0] + dx, DEFL[1] + 0.18, DEFL[2]), "paint")
-    S((0.4, 0.12, 0.14), (GOV_PIT[0], PIT + 0.06, GOV_PIT[2] - 0.12), "paint")
-    S((0.04, 0.5, 0.04), (GOV_PIT[0], PIT + 0.35, GOV_PIT[2] - 0.12), "paint")
+    ax0, ax1, az = HX0 + 0.02, GOV_PIT[0] + 0.36, GOV_PIT[2] - 0.06
+    S((0.04, 0.16, 0.12), (HX0 + 0.02, GOV_PIT[1], az), "paint")                           # wall bracket with the pivot
+    vis.cyl(b, n, 0.012, 0.14, (HX0 + 0.04, GOV_PIT[1], az), "z", "steel")
+    S((ax1 - ax0, 0.05, 0.025), ((ax0 + ax1) / 2, GOV_PIT[1], az), "paint")                  # tension arm
+    S((0.12, 0.2, 0.1), (ax1 - 0.04, GOV_PIT[1] - 0.12, az), "red")                          # tension weight
     # rope holes in the machine-room slab
     S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CAR_Z), "dark"); S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CW_Z), "dark")
     S((0.1, 0.31, 0.1), (GOV[0] - GOV_R, MR - 0.15, GOV[2]), "dark"); S((0.1, 0.31, 0.1), (GOV[0] + GOV_R, MR - 0.15, GOV[2]), "dark")
@@ -374,16 +380,27 @@ def build_rotor(vis, rotor):
     vis.spokes(rotor, "rotor", (c[0], c[1], DRUM_Z), DRUM_R, 0.12, "z", 2)
     vis.cyl(rotor, "rotor", 0.07, 0.04, (c[0], c[1], MOTOR_Z + 0.31), "z", "dark", "fan")
     vis.spokes(rotor, "rotor", (c[0], c[1], MOTOR_Z + 0.31), 0.07, 0.045, "z", 1, "kit")
+    # handwheel for manual rescue on the worm shaft's free end (turns with the motor)
+    zh = SHEAVE[2] - 0.42
+    vis.cyl(rotor, "rotor", 0.025, 0.24, (c[0], c[1], zh + 0.12), "z", "steel")
+    vis.cyl(rotor, "rotor", 0.04, 0.05, (c[0], c[1], zh), "z", "ochre")
+    rw, nseg = 0.16, 16
+    ring = [(c[0] + rw * math.cos(2 * math.pi * k / nseg), c[1] + rw * math.sin(2 * math.pi * k / nseg), zh) for k in range(nseg + 1)]
+    vis.run(rotor, "rotor", ring, 0.013, "ochre")
+    for k in range(3):
+        a = 2 * math.pi * k / 3
+        vis.seg(rotor, "rotor", (c[0], c[1], zh), (c[0] + rw * math.cos(a), c[1] + rw * math.sin(a), zh), 0.01, "ochre")
 
 
 def build_sheave(vis, sheave):
     c = SHEAVE
+    # cast sheave painted yellow like the reference machines: flanges, one groove per rope, spokes
     for dx in (-0.08, 0.08):
-        vis.cyl(sheave, "sheave", SHEAVE_R + 0.02, 0.03, (c[0] + dx, c[1], c[2]), "x", "steel", "sheave" if dx < 0 else None)
-    for k in range(3):
-        vis.cyl(sheave, "sheave", SHEAVE_R + 0.008, 0.01, (c[0] - 0.03 + k * 0.03, c[1], c[2]), "x", "steel")
+        vis.cyl(sheave, "sheave", SHEAVE_R + 0.02, 0.03, (c[0] + dx, c[1], c[2]), "x", "ochre", "sheave" if dx < 0 else None)
+    for k in range(5):
+        vis.cyl(sheave, "sheave", SHEAVE_R + 0.008, 0.01, (c[0] - 0.06 + k * 0.03, c[1], c[2]), "x", "ochre")
     vis.cyl(sheave, "sheave", SHEAVE_R - 0.004, 0.13, c, "x", "dark")
-    vis.spokes(sheave, "sheave", (c[0] - 0.1, c[1], c[2]), SHEAVE_R, 0.02, "x", 3)
+    vis.spokes(sheave, "sheave", (c[0] - 0.1, c[1], c[2]), SHEAVE_R, 0.02, "x", 3, "dark")
     vis.cyl(sheave, "sheave", 0.06, 0.62, (c[0] + 0.12, c[1], c[2]), "x", "steel")
 
 
