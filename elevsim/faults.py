@@ -36,6 +36,7 @@ def landing_faults(name, sev, base):
     out = dict(base)
     if name == "dirty_sill":
         out["sill_friction"] = base["sill_friction"] + 35 * sev
+        out["dirty_sill"] = sev                     # for the 3D: debris drawn in this sill (damage.py)
     if name == "weak_closer":
         out["closer_force"] = base["closer_force"] * (1 - 0.8 * sev)
     return out

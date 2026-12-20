@@ -22,6 +22,7 @@ import math
 import pychrono as chrono
 from . import geometry as GEO
 from . import wiring
+from . import damage
 
 G = 9.81
 V = chrono.ChVector3d
@@ -153,6 +154,7 @@ class ElevatorPlant:
                 self.vis.box(b, f"landing{fl}", (0.84, 2.12, 0.04), (0, p.y + 1.08, GEO.LANDING_Z), "landing", f"landing{fl}")
                 self.vis.box(b, f"landing{fl}", (0.84, 0.1, 0.03), (0, p.y + 2.22, GEO.LANDING_Z), "steel")
             wiring.build(self.vis, self, y0)      # cables, cabinet, kit hookups, boxes that open
+            damage.build(self.vis, self, self.f)  # visible wear and dirt on the faulty part
 
     # ---------------- boxes that open ----------------
     def add_lid(self, key, label, parent, hinge, axis, angle, mass=0.3):
