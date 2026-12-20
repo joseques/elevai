@@ -32,11 +32,12 @@ def rope(b1, p1, b2, p2, color=(0.15, 0.15, 0.17)):
     p.sys.Add(l)
 
 S, D = GEO.SHEAVE, GEO.DEFL
-car0 = p.car.GetPos()
-rope(p.car, (GEO.CAR_HITCH[0], car0.y + GEO.CAR_HITCH[1], S[2]), p.ground, (S[0] - GEO.SHEAVE_R, S[1], S[2]))
-rope(p.ground, (S[0] + GEO.SHEAVE_R, S[1], S[2]), p.ground, (D[0] - 0.1, D[1] + 0.1, D[2]))
-cw0 = p.cw.GetPos()
-rope(p.cw, (D[0] + GEO.DEFL_R, cw0.y + GEO.CW_HITCH[1], D[2]), p.ground, (D[0] + GEO.DEFL_R, D[1], D[2]))
+car0, cw0 = p.car.GetPos(), p.cw.GetPos()
+for dx in (-0.045, -0.015, 0.015, 0.045):       # 4 hoist ropes: car -> sheave front, sheave back -> deflector, deflector back -> cw
+    x = S[0] + dx
+    rope(p.car, (x, car0.y + GEO.CAR_HITCH[1] + 0.25, GEO.CAR_HITCH[2]), p.ground, (x, S[1], S[2] + GEO.SHEAVE_R))
+    rope(p.ground, (x, S[1], S[2] - GEO.SHEAVE_R), p.ground, (x, D[1] + GEO.DEFL_R * 0.7, D[2] + GEO.DEFL_R * 0.7))
+    rope(p.cw, (x, cw0.y + GEO.CW_HITCH[1], D[2] - GEO.DEFL_R), p.ground, (x, D[1], D[2] - GEO.DEFL_R))
 gcol = (0.54, 0.43, 0.12)
 rope(p.car, (GEO.GOV_ARM[0], car0.y + GEO.GOV_ARM[1], GEO.GOV_ARM[2]), p.ground, (GEO.GOV[0] - GEO.GOV_R, GEO.GOV[1], GEO.GOV[2]), gcol)
 rope(p.car, (GEO.GOV_ARM[0], car0.y + GEO.GOV_ARM[1], GEO.GOV_ARM[2]), p.ground, (GEO.GOV_PIT[0] - GEO.GOV_R, GEO.GOV_PIT[1], GEO.GOV_PIT[2]), gcol)
