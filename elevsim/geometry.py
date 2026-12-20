@@ -12,6 +12,7 @@ tension pulley in the pit, spring buffers in the pit.
 """
 import math
 import pychrono as chrono
+from . import detail_hw
 
 FH, FLOORS = 3.2, 6
 TOP = FLOORS * FH + 1.5            # headroom reference: matches HOIST["headroom_y"]
@@ -290,6 +291,7 @@ def build_static(vis, ground):
     # rope holes in the machine-room slab
     S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CAR_Z), "dark"); S((0.3, 0.31, 0.12), (CAR_X, MR - 0.15, CW_Z), "dark")
     S((0.1, 0.31, 0.1), (GOV[0] - GOV_R, MR - 0.15, GOV[2]), "dark"); S((0.1, 0.31, 0.1), (GOV[0] + GOV_R, MR - 0.15, GOV[2]), "dark")
+    detail_hw.build_static(vis, b)
 
 
 def build_car(vis, car, y0):
@@ -345,6 +347,7 @@ def build_car(vis, car, y0):
     B((abs(GOV_ARM[0] - (x0 - 0.1)) + 0.05, 0.04, 0.04), (((x0 - 0.1) + GOV_ARM[0]) / 2, GOV_ARM[1], GOV_ARM[2]), "rail", "gov_arm")
     B((0.06, 0.06, abs(GOV_ARM[2] - CAR_Z)), (x0 - 0.1, GOV_ARM[1], (GOV_ARM[2] + CAR_Z) / 2), "rail")
     B((0.1, 0.1, 0.1), (x0 + 0.2, -0.38, z0 + 0.15), "dark", "travel_hook")
+    detail_hw.build_car(vis, car, y0)
 
 
 def build_cw(vis, cw):
@@ -364,6 +367,7 @@ def build_cw(vis, cw):
     B((0.3, 0.03, 0.12), (0, h / 2 + 0.16, 0), "steel")
     for k in range(4):
         vis.cyl(cw, "cw", 0.006, 0.22, (X - 0.045 + k * 0.03, Y + h / 2 + 0.27, Z), "y", "steel")
+    detail_hw.build_cw(vis, cw)
 
 
 def build_door(vis, door, y0):
