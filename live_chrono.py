@@ -23,7 +23,8 @@ Views (keys 1-8 with the 3D window or the panel in front, or the panel's buttons
   2 Orbitar: Chrono's mouse camera (left drag orbits, right drag pans, wheel zooms)
   3 follow the car, 4 machine room, 5 pit, 6 whole building, 7 landing door
   8 walk in the machine room (W A S D, Shift, mouse drag or arrows; walls and machines are solid)
-Other keys: F walk/orbit, L fly, C follow the car, P pause, H Chrono's debug counters. Close the 3D window to stop.
+Other keys: F walk/orbit, L fly, C follow the car, P pause, O open/close the box nearest the camera,
+H Chrono's debug counters. Close the 3D window to stop.
 """
 import argparse, os, subprocess, sys, time
 
@@ -64,6 +65,8 @@ ap.add_argument("--eye", help="start camera position x,y,z (with --look)")
 ap.add_argument("--look", help="start camera target x,y,z")
 ap.add_argument("--no-panel", action="store_true")
 ap.add_argument("--script", help="timed camera changes for demos/tests, e.g. 2:maquina,4:libre (simulated seconds)")
+ap.add_argument("--fp-at", help="first-person start x,z,yaw,pitch (radians) in the machine room")
+ap.add_argument("--open-lids", action="store_true", help="start with every box lid and the cabinet door open")
 ap.add_argument("--debug-colors", action="store_true", help="hoist red, governor green, travelling cable magenta")
 ap.add_argument("--irr", action="store_true", help="use the Irrlicht window instead of VSG")
 ap.add_argument("--no-shadows", action="store_true")
@@ -85,6 +88,8 @@ from elevsim.ropes import Ropes
 
 run = Run(fault=args.fault, severity=args.severity, seed=5)
 p = run.plant
+if args.open_lids:
+    p.set_all_lids(True)
 V = chrono.ChVector3d
 ropes = Ropes(p, (0.9, 0.1, 0.1), (0.1, 0.9, 0.1), (0.9, 0.1, 0.9)) if args.debug_colors else Ropes(p)
 FH = GEO.FH
@@ -175,27 +180,38 @@ if vis is None:
 print(f"ventana: {backend}")
 
 state = dict(mode=args.cam, paused=False, speed=args.speed, restart=None)
-cam = dict(last_y=p.car_y, pending=None)
+cam = dict(last_y=p.car_y)
 import math
 
 # ---------------- camera modes ----------------
-# libre    fly anywhere: W A S D move along the view, E / Space up, Q / Ctrl down, Shift fast,
+# The camera is ours in every mode: VSG's trackball never sees the mouse or keyboard (see _hook_vsg_window),
+# up is always +Y, nothing ever rolls.
+# libre    fly anywhere: W A S D move along the view, E / Space up, Q / Ctrl down, Shift fast, wheel forward,
 #          mouse drag (either button) or arrows to look
-# orbita   Chrono's own mouse camera: left drag orbits, right drag pans, wheel zooms
-# cabina   orbit camera that rides up and down with the car
-# maquina, foso, edificio, puerta: jump to that view, then orbit from there
-# fp       walk in the machine room at eye height, with walls and machines in the way
-MODES = [("libre", "Libre (volar)"), ("orbita", "Orbitar"), ("cabina", "Seguir cabina"), ("maquina", "Sala de máquinas"),
+# orbita   turntable around a point (default the centre of the building): left drag turns around the vertical
+#          and tilts (clamped), right or middle drag moves the point, wheel zooms
+# cabina   the same orbit, its point rides up and down with the car
+# maquina, foso, edificio, puerta: orbit around that place
+# fp       walk in the machine room at eye height; the mouse only turns the head, walls and machines are solid
+MODES = [("libre", "Libre (volar)"), ("orbita", "Orbitar edificio"), ("cabina", "Seguir cabina"), ("maquina", "Sala de máquinas"),
          ("foso", "Foso"), ("edificio", "Edificio entero"), ("puerta", "Puerta de piso"), ("fp", "Caminar en sala de máq.")]
+_ORBIT_HELP = "Mouse: izq. girar · der. o rueda apretada: mover · rueda: zoom"
 MODE_HELP = {
     "libre": "W A S D moverse · E / Espacio subir · Q / Ctrl bajar\nShift rápido · arrastrar el mouse o flechas: mirar",
-    "orbita": "Mouse: izq. orbita · der. desplaza · rueda zoom",
-    "cabina": "La cámara sube y baja con la cabina\nMouse: izq. orbita · der. desplaza · rueda zoom",
+    "cabina": "Gira alrededor de la cabina y la sigue\n" + _ORBIT_HELP,
     "fp": "W A S D caminar · Shift correr\narrastrar el mouse o flechas: mirar",
 }
-for _k in ("maquina", "foso", "edificio", "puerta"):
-    MODE_HELP[_k] = "Vista fija; después orbitás con el mouse\nizq. orbita · der. desplaza · rueda zoom"
-look = dict(x=0.0, y=0.0, z=0.0, yaw=0.0, pitch=0.0, t=time.time(), mouse=None)
+for _k in ("orbita", "maquina", "foso", "edificio", "puerta"):
+    MODE_HELP[_k] = "Gira alrededor de un punto, sin inclinarse nunca\n" + _ORBIT_HELP
+CENTER = (GEO.CAR_X, (GEO.PIT + GEO.MR) / 2, 0.0)
+PITCH_MAX = math.radians(85)
+look = dict(x=0.0, y=0.0, z=0.0, yaw=0.0, pitch=0.0, t=time.time())       # fly camera
+orb = dict(tx=CENTER[0], ty=CENTER[1], tz=CENTER[2], yaw=0.0, pitch=0.0, dist=20.0)   # orbit camera
+
+
+def _dir(yaw, pitch):
+    cp = math.cos(pitch)
+    return math.sin(yaw) * cp, math.sin(pitch), -math.cos(yaw) * cp
 
 
 def _aim_from(e, t):
@@ -204,21 +220,25 @@ def _aim_from(e, t):
     return math.atan2(d.x / n, -d.z / n), math.asin(max(-1.0, min(1.0, d.y / n)))
 
 
+def _orbit_from(e, t):
+    yaw, pitch = _aim_from(e, t)
+    orb.update(tx=t.x, ty=t.y, tz=t.z, yaw=yaw, pitch=max(-PITCH_MAX, min(PITCH_MAX, pitch)),
+               dist=max(0.3, math.sqrt((t.x - e.x) ** 2 + (t.y - e.y) ** 2 + (t.z - e.z) ** 2)))
+
+
 def set_mode(name):
     if name not in dict(MODES):
         return
+    e, t = driven_camera()
     if name == "libre" and state["mode"] != "libre":
-        e, t = (vis.GetCameraPosition(), vis.GetCameraTarget()) if backend == "vsg" else (eye, target)
         look.update(x=e.x, y=e.y, z=e.z)
         look["yaw"], look["pitch"] = _aim_from(e, t)
+    elif name == "orbita":
+        _orbit_from(e, V(*CENTER))
+    elif preset(name) is not None:
+        _orbit_from(*preset(name))
     state["mode"] = name
-    cam["pending"] = preset(name)            # applied on the next frame; None leaves the camera where it is
     cam["last_y"] = p.car_y
-
-
-if state["mode"] == "libre":                       # started flying: from the start camera
-    look.update(x=eye.x, y=eye.y, z=eye.z)
-    look["yaw"], look["pitch"] = _aim_from(eye, target)
 
 
 # ---------------- first person in the machine room ----------------
@@ -227,7 +247,7 @@ WALL_T = getattr(GEO, "WALL", 0.2)
 _wx0, _wx1, _wz0, _wz1 = GEO.HX0 - WALL_T, GEO.HX1 + WALL_T, GEO.HZ0 - WALL_T, GEO.HZ1 + WALL_T
 if hasattr(GEO, "MR_IN"):                                        # inner faces of the machine-room walls
     MR_X0, MR_X1, MR_Z0, MR_Z1 = GEO.MR_IN
-    CABINET = (-1.4, -1.1, -1.35, -0.55)
+    CABINET = (-1.4, -1.1 + 0.1, -1.35, -0.55 + 0.1)             # with a little room for its door handle
 else:
     MR_X0, MR_X1 = _wx0 - 0.4 + WALL_T, _wx1 + 0.6 - WALL_T
     MR_Z0, MR_Z1 = _wz0 - 0.2 + WALL_T, _wz1 + 0.5 - WALL_T
@@ -240,6 +260,8 @@ OBST = [   # (x0, x1, z0, z1) footprints you cannot walk through
 ]
 BODY_R = 0.25
 fp = dict(x=MR_X1 - 0.35, z=MR_Z1 - 0.32, yaw=-0.85, pitch=-0.28)   # just inside the door
+if args.fp_at:
+    fp.update(zip(("x", "z", "yaw", "pitch"), map(float, args.fp_at.split(","))))
 
 
 def _blocked(x, z):
@@ -248,11 +270,7 @@ def _blocked(x, z):
     return any(a - BODY_R < x < b + BODY_R and c - BODY_R < z < d + BODY_R for a, b, c, d in OBST)
 
 
-def _dir(yaw, pitch):
-    cp = math.cos(pitch)
-    return math.sin(yaw) * cp, math.sin(pitch), -math.cos(yaw) * cp
-
-
+# ---------------- mouse and keyboard ----------------
 try:
     import ctypes
     from ctypes import wintypes
@@ -260,6 +278,64 @@ try:
 except Exception:
     _u32 = None
 _prev_keys = {}
+mouse = dict(dx=0, dy=0, wheel=0.0, buttons=set(), last=None, hwnd=None)
+
+
+def _hook_vsg_window():
+    """Take the 3D window's mouse and keyboard messages away from VSG (its trackball rolls the camera and
+    binds W A S D) and keep the mouse moves and wheel for our own camera. The window still gets everything
+    else (paint, resize, close)."""
+    if _u32 is None or backend != "vsg":
+        return
+    hw = [None]
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+    def each(h, _):
+        pid = wintypes.DWORD(); _u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        cls = ctypes.create_unicode_buffer(64); _u32.GetClassNameW(h, cls, 64)
+        if pid.value == os.getpid() and cls.value.startswith("vsg"):
+            hw[0] = h
+        return True
+    _u32.EnumWindows(proto(each), 0)
+    if hw[0] is None:
+        print("no encontré la ventana VSG; el mouse queda en manos de VSG")
+        return
+    LRESULT = ctypes.c_ssize_t
+    WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM)
+    _u32.SetWindowLongPtrW.restype = ctypes.c_void_p
+    _u32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p]
+    _u32.CallWindowProcW.restype = LRESULT
+    _u32.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+    u, ms, cs = _u32, mouse, ctypes.c_short                   # the callback keeps its own references (it outlives module globals)
+    DOWN = {0x201: "l", 0x204: "r", 0x207: "m"}
+    UP = {0x202: "l", 0x205: "r", 0x208: "m"}
+
+    def proc(h, msg, wp, lp):
+        if 0x200 <= msg <= 0x20E:                                   # mouse
+            x, y = cs(lp & 0xFFFF).value, cs((lp >> 16) & 0xFFFF).value
+            if msg in DOWN:
+                ms["buttons"].add(DOWN[msg]); ms["last"] = (x, y); u.SetCapture(h); u.SetFocus(h)
+            elif msg in UP:
+                ms["buttons"].discard(UP[msg])
+                if not ms["buttons"]:
+                    u.ReleaseCapture()
+            elif msg == 0x200 and ms["buttons"]:
+                if ms["last"] is not None:
+                    ms["dx"] += x - ms["last"][0]; ms["dy"] += y - ms["last"][1]
+                ms["last"] = (x, y)
+            elif msg == 0x20A:
+                ms["wheel"] += cs((wp >> 16) & 0xFFFF).value / 120.0
+            return 0
+        if msg in (0x100, 0x101, 0x102):                            # keys: read with GetAsyncKeyState instead
+            return 0
+        if msg == 0x0215:                                           # lost the mouse capture
+            ms["buttons"].clear()
+        return u.CallWindowProcW(old, h, msg, wp, lp)
+    mouse["proc"] = WNDPROC(proc)                                   # keep a reference: Windows calls it
+    old = _u32.SetWindowLongPtrW(hw[0], -4, ctypes.cast(mouse["proc"], ctypes.c_void_p))
+    mouse["hwnd"] = hw[0]
+    import atexit
+    atexit.register(lambda: u.SetWindowLongPtrW(hw[0], -4, old))     # give the window back to VSG on exit
 
 
 def _down(vk):
@@ -282,85 +358,108 @@ def _ours_focused():
     return pid.value == os.getpid()
 
 
-def _mouse_look(o):
-    """Mouse drag with either button turns the view (fly and walk modes)."""
-    if _down(0x01) or _down(0x02):
-        pt = wintypes.POINT(); _u32.GetCursorPos(ctypes.byref(pt))
-        if look["mouse"] is not None:
-            o["yaw"] += (pt.x - look["mouse"][0]) * 0.004
-            o["pitch"] -= (pt.y - look["mouse"][1]) * 0.004
-        look["mouse"] = (pt.x, pt.y)
-    else:
-        look["mouse"] = None
-
-
-def _in_3d_window():
-    h = _u32.GetForegroundWindow()
-    buf = ctypes.create_unicode_buffer(256)
-    _u32.GetWindowTextW(h, buf, 256)
-    return buf.value.startswith("ElevAI - ascensor")
-
-
 def keys():
-    """Hotkeys, flying and walking; read only while one of our windows has the focus."""
+    """Hotkeys and camera input: mouse from the 3D window, keys while one of our windows has the focus."""
     now = time.time()
     dt = min(0.1, now - look["t"]); look["t"] = now
-    if not _ours_focused():
-        look["mouse"] = None
-        return
-    for i, (k, _) in enumerate(MODES):
-        if _pressed(ord("1") + i):
-            set_mode(k)
-    if _pressed(ord("F")):
-        set_mode("orbita" if state["mode"] == "fp" else "fp")
-    if _pressed(ord("L")):
-        set_mode("libre")
-    if _pressed(ord("C")):
-        set_mode("cabina")
-    if _pressed(ord("P")):
-        state["paused"] = not state["paused"]
-    if _pressed(ord("H")) and backend == "vsg":
-        vis.ToggleBaseGuiVisibility()
+    mdx, mdy, wheel, btn = mouse["dx"], mouse["dy"], mouse["wheel"], set(mouse["buttons"])
+    mouse.update(dx=0, dy=0, wheel=0.0)
+    focused = _ours_focused()
+    if focused:
+        for i, (k, _) in enumerate(MODES):
+            if _pressed(ord("1") + i):
+                set_mode(k)
+        if _pressed(ord("F")):
+            set_mode("orbita" if state["mode"] == "fp" else "fp")
+        if _pressed(ord("L")):
+            set_mode("libre")
+        if _pressed(ord("C")):
+            set_mode("cabina")
+        if _pressed(ord("P")):
+            state["paused"] = not state["paused"]
+        if _pressed(ord("H")) and backend == "vsg":
+            vis.ToggleBaseGuiVisibility()
+        if _pressed(ord("O")):
+            toggle_nearest_lid()
+    k = (lambda vk: _down(vk)) if focused else (lambda vk: False)
     m = state["mode"]
-    if m not in ("libre", "fp"):
+    turn_x = (k(0x27) - k(0x25)) * 1.6 * dt                          # arrows
+    turn_y = (k(0x26) - k(0x28)) * 1.1 * dt
+    if m in ("libre", "fp"):
+        o = look if m == "libre" else fp
+        if btn:                                                       # any button: turn the head
+            turn_x += mdx * 0.004; turn_y -= mdy * 0.004
+        o["yaw"] += turn_x
+        o["pitch"] = max(-PITCH_MAX, min(PITCH_MAX, o["pitch"] + turn_y))
+        sp = (3.0 if m == "libre" else 1.4) * ((4.0 if m == "libre" else 2.5) if k(0x10) else 1.0) * dt
+        fwd = (k(ord("W")) - k(ord("S"))) * sp
+        side = (k(ord("D")) - k(ord("A"))) * sp
+        s, c = math.sin(o["yaw"]), math.cos(o["yaw"])
+        if m == "libre":
+            fwd += wheel * 0.6
+            dx, dy, dz = _dir(o["yaw"], o["pitch"])
+            up = ((k(ord("E")) or k(0x20)) - (k(ord("Q")) or k(0x11))) * sp
+            o["x"] += fwd * dx + side * c
+            o["y"] += fwd * dy + up
+            o["z"] += fwd * dz + side * s
+        else:
+            dx, dz = fwd * s + side * c, -fwd * c + side * s
+            if not _blocked(o["x"] + dx, o["z"]):
+                o["x"] += dx
+            if not _blocked(o["x"], o["z"] + dz):
+                o["z"] += dz
         return
-    o = look if m == "libre" else fp
-    fast = 4.0 if m == "libre" else 2.5
-    sp = (3.0 if m == "libre" else 1.4) * (fast if _down(0x10) else 1.0) * dt
-    fwd = (_down(ord("W")) - _down(ord("S"))) * sp
-    side = (_down(ord("D")) - _down(ord("A"))) * sp
-    o["yaw"] += (_down(0x27) - _down(0x25)) * 1.6 * dt          # right / left arrows
-    o["pitch"] += (_down(0x26) - _down(0x28)) * 1.1 * dt        # up / down arrows
-    if _in_3d_window():
-        _mouse_look(o)
-    else:
-        look["mouse"] = None
-    o["pitch"] = max(-math.radians(85), min(math.radians(85), o["pitch"]))
-    s, c = math.sin(o["yaw"]), math.cos(o["yaw"])
-    if m == "libre":
-        dx, dy, dz = _dir(o["yaw"], o["pitch"])
-        up = ((_down(ord("E")) or _down(0x20)) - (_down(ord("Q")) or _down(0x11))) * sp
-        o["x"] += fwd * dx + side * c
-        o["y"] += fwd * dy + up
-        o["z"] += fwd * dz + side * s
-    else:
-        dx, dz = fwd * s + side * c, -fwd * c + side * s
-        if not _blocked(o["x"] + dx, o["z"]):
-            o["x"] += dx
-        if not _blocked(o["x"], o["z"] + dz):
-            o["z"] += dz
+    # orbit modes: turntable around (tx, ty, tz)
+    if "l" in btn:
+        turn_x += mdx * 0.006; turn_y += mdy * 0.006
+    orb["yaw"] += turn_x
+    orb["pitch"] = max(-PITCH_MAX, min(PITCH_MAX, orb["pitch"] - turn_y))
+    if btn & {"r", "m"}:
+        s = orb["dist"] * 0.0013
+        c, sn = math.cos(orb["yaw"]), math.sin(orb["yaw"])
+        fx, fy, fz = _dir(orb["yaw"], orb["pitch"])
+        rx, rz = c, sn                                               # right, horizontal
+        ux, uy, uz = -fy * rz, rz * fx - rx * fz, fy * rx            # up = right x forward
+        orb["tx"] += -mdx * s * rx + mdy * s * ux
+        orb["ty"] += mdy * s * uy
+        orb["tz"] += -mdx * s * rz + mdy * s * uz
+    if wheel:
+        orb["dist"] = max(0.3, min(90.0, orb["dist"] * 0.88 ** wheel))
+
+
+def toggle_nearest_lid():
+    """O: open or close the box lid / cabinet door closest to the camera."""
+    if not p.lids:
+        return
+    e = driven_camera()[0]
+    def dist(k):
+        b = p.lids[k]["body"].GetPos()
+        return (b.x - e.x) ** 2 + (b.y - e.y) ** 2 + (b.z - e.z) ** 2
+    p.toggle_lid(min(p.lids, key=dist))
 
 
 def driven_camera():
-    """(eye, target) when the script drives the camera (fly, walk), else None."""
-    if state["mode"] == "libre":
+    """(eye, target) of the current mode."""
+    m = state["mode"]
+    if m == "libre":
         dx, dy, dz = _dir(look["yaw"], look["pitch"])
         return V(look["x"], look["y"], look["z"]), V(look["x"] + dx, look["y"] + dy, look["z"] + dz)
-    if state["mode"] == "fp":
+    if m == "fp":
         y = GEO.MR + EYE_H
         dx, dy, dz = _dir(fp["yaw"], fp["pitch"])
         return V(fp["x"], y, fp["z"]), V(fp["x"] + dx, y + dy, fp["z"] + dz)
-    return None
+    dx, dy, dz = _dir(orb["yaw"], orb["pitch"])
+    d = orb["dist"]
+    return V(orb["tx"] - dx * d, orb["ty"] - dy * d, orb["tz"] - dz * d), V(orb["tx"], orb["ty"], orb["tz"])
+
+
+# start camera: from --eye/--look or the preset
+if state["mode"] == "libre":
+    look.update(x=eye.x, y=eye.y, z=eye.z)
+    look["yaw"], look["pitch"] = _aim_from(eye, target)
+else:
+    _orbit_from(eye, target)
+_hook_vsg_window()
 
 
 def restart_with(extra_view=None, scenario=None):
@@ -385,7 +484,7 @@ if not args.no_panel:
                 r = self.root = tk.Tk()
                 r.title("ElevAI - controles")
                 r.configure(bg=BG)
-                r.geometry(f"340x950+{1600 + 18}+30")
+                r.geometry(f"+{1600 + 18}+30")
                 r.attributes("-topmost", True)
                 r.protocol("WM_DELETE_WINDOW", lambda: None)      # closing the 3D window ends everything
                 st = ttk.Style(r); st.theme_use("clam")
@@ -431,6 +530,21 @@ if not args.no_panel:
                 ttk.Combobox(f, textvariable=self.slice, values=vals, state="readonly", width=20).grid(row=1, column=1, columnspan=2, sticky="w", padx=6)
                 self._button(r, "Aplicar edificio (reinicia la vista)", self.apply_view)
 
+                if p.lids:
+                    head("Cajas y tablero")
+                    f = tk.Frame(r, bg=BG); f.pack(fill="x", padx=12)
+                    self.lidvars = {}
+                    for i, (k, L) in enumerate(p.lids.items()):
+                        v = tk.BooleanVar(value=L["target"] != 0.0)
+                        tk.Checkbutton(f, text=L["label"], variable=v, bg=BG, fg=FG, selectcolor=BTN, activebackground=BG,
+                                       activeforeground=FG, anchor="w", font=("Segoe UI", 10),
+                                       command=lambda k=k, v=v: p.set_lid(k, v.get())).grid(row=i, column=0, sticky="w")
+                        self.lidvars[k] = v
+                    self.all_btn = tk.Button(r, text="Abrir todas", relief="flat", bg=BTN, fg=FG, padx=10, pady=5,
+                                             activebackground=ACC, activeforeground="white", command=self.toggle_all)
+                    self.all_btn.pack(anchor="w", padx=12, pady=6)
+                    ttk.Label(r, text="O abre o cierra la caja más cercana a la cámara", style="Muted.TLabel").pack(anchor="w", padx=12)
+
                 head("Escenario")
                 opts = ["sano"] + [f"{k} {s}" for k in FAULTS.FAULTS for s in (0.15, 0.3, 0.6)]
                 cur = f"{args.fault} {args.severity:g}" if args.fault else "sano"
@@ -472,6 +586,9 @@ if not args.no_panel:
                 s = self.scn.get()
                 restart_with(scenario=[] if s == "sano" else s.split())
 
+            def toggle_all(self):
+                p.set_all_lids(not any(L["target"] != 0.0 for L in p.lids.values()))
+
             def toggle_pause(self):
                 state["paused"] = not state["paused"]
 
@@ -488,6 +605,14 @@ if not args.no_panel:
                     self.help.config(text=MODE_HELP.get(m, ""))
                     self.shown = m
                 self.pause_btn.config(text="Seguir (P)" if state["paused"] else "Pausa (P)")
+                if p.lids:
+                    any_open = False
+                    for k, v in self.lidvars.items():
+                        o = p.lids[k]["target"] != 0.0
+                        any_open |= o
+                        if v.get() != o:
+                            v.set(o)
+                    self.all_btn.config(text="Cerrar todas" if any_open else "Abrir todas")
                 if self.n % 6 == 0:
                     v = self.vals
                     fl = p.floor_at()
@@ -526,24 +651,13 @@ def frame():
         raise SystemExit
     while script and p.sys.GetChTime() >= script[0][0]:
         set_mode(script.pop(0)[1])
-    if cam["pending"] is not None and backend == "vsg":
-        e, t = cam["pending"]
-        vis.SetCameraPosition(e); vis.SetCameraTarget(t)
-        cam["pending"] = None
-    if state["mode"] == "cabina" and backend == "vsg":
-        dy = p.car_y - cam["last_y"]
-        if dy:
-            e, t = vis.GetCameraPosition(), vis.GetCameraTarget()
-            vis.SetCameraPosition(V(e.x, e.y + dy, e.z)); vis.SetCameraTarget(V(t.x, t.y + dy, t.z))
+    if state["mode"] == "cabina":
+        orb["ty"] += p.car_y - cam["last_y"]
     cam["last_y"] = p.car_y
     if _u32 is not None and backend == "vsg":
         keys()
-        dc = driven_camera()
-        if dc is not None:
-            vis.SetCameraPosition(dc[0]); vis.SetCameraTarget(dc[1])
-        fov = 75 if state["mode"] in ("fp", "libre") else 50
-        if cam.get("fov") != fov:
-            vis.SetCameraAngleDeg(fov); cam["fov"] = fov
+        e, tg = driven_camera()
+        vis.SetCameraPosition(e); vis.SetCameraTarget(tg)
     ropes.update()
     vis.BeginScene(); vis.Render(); vis.EndScene()
     wall = time.time() - clock["wall0"]
@@ -596,7 +710,7 @@ if reason == "restart":
     sc, view = state["restart"]
     keep = ["--xray", str(view["xray"]), "--slice", view["slice"], "--speed", str(state["speed"])]
     if state["mode"] in ("libre", "orbita") and backend == "vsg":
-        e, tg = vis.GetCameraPosition(), vis.GetCameraTarget()
+        e, tg = driven_camera()
         keep += [f"--eye={e.x:.3f},{e.y:.3f},{e.z:.3f}", f"--look={tg.x:.3f},{tg.y:.3f},{tg.z:.3f}", "--cam", state["mode"]]
     else:
         keep += ["--cam", state["mode"]]
