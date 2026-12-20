@@ -683,7 +683,7 @@ def step(*a):
         if backend == "vsg":
             vis.Render()                          # VSG writes the image on the next frame
         shot_done[0] = True
-        print(f"captura: {args.shot}")
+        print(f"captura: {args.shot}" + (f" ({vis.GetRenderingFPS():.0f} fps)" if backend == "vsg" else ""))
         if args.quit_after_shot:
             raise SystemExit
     lag = (p.sys.GetChTime() - clock["sim0"]) / state["speed"] - (time.time() - clock["wall0"])

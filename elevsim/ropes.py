@@ -9,6 +9,7 @@ import math
 import numpy as np
 import pychrono as chrono
 from . import geometry as GEO
+from . import detail_hw
 
 V = chrono.ChVector3d
 
@@ -77,10 +78,10 @@ class Ropes:
     def _hoist(self, off, yc, yw):
         S2, D2, R, r = self.S2, self.D2, GEO.SHEAVE_R, GEO.DEFL_R
         a = self.alpha
-        uy = [(S2[0] - R, yc + GEO.CAR_HITCH[1] + 0.25, 0)]
+        uy = [(S2[0] - R, yc + GEO.CAR_HITCH[1] + detail_hw.SOCKET_TOP, 0)]     # rope enters its wedge socket
         uy += _arc(S2, R, math.pi, a, 28, 0)
         uy += _arc(D2, r, a, 0.0, 14, 0)
-        uy += [(D2[0] + r, yw + GEO.CW_HITCH[1], 0)]
+        uy += [(D2[0] + r, yw + GEO.CW_HITCH[1] + detail_hw.CW_SOCKET_TOP, 0)]
         x = GEO.SHEAVE[0] + off
         return [(x, y, -u) for u, y, _ in uy]
 
